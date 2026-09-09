@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+data/db.json
+.DS_Store
+.env
