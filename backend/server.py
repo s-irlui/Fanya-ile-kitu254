@@ -12,9 +12,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
-ROOT = Path(__file__).resolve().parent
-PUBLIC_DIR = ROOT / "public"
-DATA_DIR = ROOT / "data"
+BACKEND_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BACKEND_DIR.parent
+PUBLIC_DIR = PROJECT_ROOT / "frontend" / "public"
+DATA_DIR = BACKEND_DIR / "data"
 DB_PATH = DATA_DIR / "db.json"
 PORT = int(os.environ.get("PORT", "3000"))
 SODA_PRICE = 50
@@ -321,6 +322,8 @@ if __name__ == "__main__":
     ensure_db()
     print(f"Fanya ile kitu254 running at http://localhost:{PORT}")
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+
+
 
 
 
