@@ -1,3 +1,4 @@
+import { api } from "../api";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -11,9 +12,14 @@ export default function ForgotPassword() {
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    setSubmitted(true);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const handleSubmit = async (event) => {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      await api("/api/auth/forgot-password", { method:"POST", body:JSON.stringify({ email }) });
+      setSubmitted(true);
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
 
   return (
@@ -70,7 +76,7 @@ export default function ForgotPassword() {
                 />
               </div>
 
-              <button type="submit">
+              {error && <p role="alert">{error}</p>}<button disabled={busy} type="submit">
                 Send reset link
                 <ArrowRight size={18} />
               </button>
@@ -82,10 +88,10 @@ export default function ForgotPassword() {
               <CheckCircle2 size={30} />
             </div>
 
-            <h1>Check your inbox.</h1>
+            <h1>Recovery requested.</h1>
 
             <p>
-              We've mocked a reset link being sent to{" "}
+              If an account exists, recovery instructions have been sent for{" "}
               <strong>{email}</strong>.
             </p>
 

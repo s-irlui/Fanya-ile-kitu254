@@ -1,3 +1,5 @@
+import { AuthProvider, RequireAuth } from "./Auth";
+import ResetPassword from "./pages/ResetPassword";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import MainLayout from "./layouts/MainLayout";
@@ -16,9 +18,9 @@ import Settings from "./pages/Settings";
 function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        {/* AUTH */}
-        <Route path="/" element={<Login />} />
+      <AuthProvider><Routes>
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/" element={<MainLayout />}><Route index element={<Home />} /></Route>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route
@@ -38,25 +40,25 @@ function App() {
 
           <Route
             path="/dashboard"
-            element={<Dashboard />}
+            element={<RequireAuth><Dashboard /></RequireAuth>}
           />
 
           <Route
             path="/dashboard/transactions"
-            element={<Transactions />}
+            element={<RequireAuth><Transactions /></RequireAuth>}
           />
 
           <Route
             path="/dashboard/profile"
-            element={<EditProfile />}
+            element={<RequireAuth><EditProfile /></RequireAuth>}
           />
 
           <Route
             path="/dashboard/settings"
-            element={<Settings />}
+            element={<RequireAuth><Settings /></RequireAuth>}
           />
         </Route>
-      </Routes>
+      </Routes></AuthProvider>
     </BrowserRouter>
   );
 }

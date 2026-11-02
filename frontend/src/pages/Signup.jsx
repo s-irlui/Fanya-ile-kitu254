@@ -1,3 +1,5 @@
+import { api } from "../api";
+import { useAuth } from "../Auth";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -16,10 +18,20 @@ export default function Signup() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const navigate = useNavigate();
 
-  const handleSubmit = (event) => {
-  event.preventDefault();
-  navigate("/dashboard");
-};
+  const { setUser } = useAuth();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    const form = Object.fromEntries(new FormData(event.currentTarget));
+    if (form.password !== form.confirmPassword) return setError("Passwords do not match.");
+    setBusy(true); setError("");
+    try {
+      const result = await api("/api/auth/signup", { method: "POST", body: JSON.stringify({ ...form, termsAccepted: form.termsAccepted === "on" }) });
+      setUser(result.user);
+      navigate("/dashboard", { replace: true });
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
+  };
 
   return (
     <main className="login-page">
@@ -105,7 +117,7 @@ export default function Signup() {
             </div>
 
             <form onSubmit={handleSubmit} className="login-form">
-              <div className="signup-name-grid">
+              <div className="form-group"><label>M-Pesa mobile number</label><div className="input-wrap"><input name="phone" type="tel" required placeholder="0712345678" autoComplete="tel" /></div></div><div className="signup-name-grid">
                 <div className="form-group">
                   <label>Full name</label>
 
@@ -114,7 +126,7 @@ export default function Signup() {
 
                     <input
                       type="text"
-                      placeholder="Your name"
+                      name="displayName" placeholder="Your name"
                       autoComplete="name"
                       required
                     />
@@ -129,7 +141,7 @@ export default function Signup() {
 
                     <input
                       type="text"
-                      placeholder="username"
+                      name="username" placeholder="username"
                       autoComplete="username"
                       required
                     />
@@ -145,7 +157,7 @@ export default function Signup() {
 
                   <input
                     type="email"
-                    placeholder="you@example.com"
+                    name="email" placeholder="you@example.com"
                     autoComplete="email"
                     required
                   />
@@ -161,7 +173,7 @@ export default function Signup() {
 
                     <input
                       type={showPassword ? "text" : "password"}
-                      placeholder="Password"
+                      name="password" placeholder="Password"
                       autoComplete="new-password"
                       required
                     />
@@ -190,7 +202,7 @@ export default function Signup() {
 
                     <input
                       type={showConfirmPassword ? "text" : "password"}
-                      placeholder="Repeat"
+                      name="confirmPassword" placeholder="Repeat"
                       autoComplete="new-password"
                       required
                     />
@@ -213,14 +225,14 @@ export default function Signup() {
               </div>
 
               <label className="terms-row">
-                <input type="checkbox" required />
+                <input name="termsAccepted" type="checkbox" required />
 
                 <span>
                   I agree to the Terms of Service and Privacy Policy.
                 </span>
               </label>
 
-              <button type="submit" className="login-submit">
+              {error && <p role="alert">{error}</p>}<button disabled={busy} type="submit" className="login-submit">
                 Create account
                 <ArrowRight size={18} />
               </button>
@@ -231,7 +243,7 @@ export default function Signup() {
                 <ShieldCheck size={19} />
               </div>
 
-              
+
             </div>
           </div>
         </div>

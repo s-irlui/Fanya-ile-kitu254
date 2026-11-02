@@ -1,6 +1,10 @@
+import { useState } from "react";
+import { useAuth } from "../../Auth";
 import { Link, NavLink } from "react-router-dom";
 
 export default function Navbar() {
+  const { user, logout } = useAuth();
+  const [error, setError] = useState("");
   return (
     <header className="site-header">
       <nav className="site-navbar">
@@ -21,23 +25,23 @@ export default function Navbar() {
           <NavLink to="/home">Home</NavLink>
           <NavLink to="/explore">Creators</NavLink>
 
-          <a href="#how-it-works">
+          <a href="/home#how-it-works">
             How it Works
           </a>
 
-          <a href="#about">
+          <a href="/home#about">
             About
           </a>
         </div>
 
-        <div className="nav-actions">
+        <div className="nav-actions">{error && <span role="alert">{error}</span>}{user ? <><Link to="/dashboard" className="nav-start">Dashboard</Link><button className="nav-login" onClick={() => logout().catch(err => setError(err.message))}>Sign out</button></> : <>
           <Link to="/login" className="nav-login">
             Sign in
           </Link>
 
           <Link to="/signup" className="nav-start">
             Get Started
-          </Link>
+          </Link></> }
         </div>
       </nav>
     </header>

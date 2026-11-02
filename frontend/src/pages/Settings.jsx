@@ -1,3 +1,5 @@
+import { api } from "../api";
+import { useAuth } from "../Auth";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -16,21 +18,27 @@ import {
 } from "lucide-react";
 
 export default function Settings() {
-  const [email, setEmail] = useState("louis@example.com");
-  const [phone, setPhone] = useState("0712345678");
+  const { user, setUser } = useAuth();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState(user.email);
+  const [phone, setPhone] = useState(user.phone);
 
-  const [notifications, setNotifications] = useState({
-    support: true,
-    withdrawals: true,
-    updates: false,
-  });
+  const [notifications, setNotifications] = useState(user.notifications || { support: true, withdrawals: true, updates: false });
 
   const [showPassword, setShowPassword] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  const handleSave = (event) => {
-    event.preventDefault();
-    setSaved(true);
+  const handleSave = async (event) => {
+    event.preventDefault(); setError(""); setSaved(false);
+    const form = Object.fromEntries(new FormData(event.currentTarget));
+    if (form.newPassword !== form.confirmPassword) return setError("Passwords do not match.");
+    setBusy(true);
+    try {
+      const result = await api("/api/me", { method: "PUT",
+        body: JSON.stringify({ email, phone, notifications, currentPassword: form.currentPassword, newPassword: form.newPassword }) });
+      setUser(result.user); setSaved(true); event.target.reset();
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
 
   return (
@@ -123,7 +131,7 @@ export default function Settings() {
                 </div>
 
                 <small>
-                  This number will later be used for creator withdrawals.
+                  Withdrawals go to this number. Enter your current password to change it.
                 </small>
               </div>
             </article>
@@ -147,7 +155,7 @@ export default function Settings() {
                 <div>
                   <strong>New supporter notifications</strong>
                   <span>
-                    Get notified whenever someone supports you.
+                    Save your preference for supporter email notifications. Email delivery is not enabled yet.
                   </span>
                 </div>
 
@@ -171,7 +179,7 @@ export default function Settings() {
                 <div>
                   <strong>Withdrawal notifications</strong>
                   <span>
-                    Receive updates about payout activity.
+                    Save your preference for payout emails. Email delivery is not enabled yet.
                   </span>
                 </div>
 
@@ -195,7 +203,7 @@ export default function Settings() {
                 <div>
                   <strong>Product updates</strong>
                   <span>
-                    Hear about new Fanya ile kitu254 features.
+                    Save your preference for future product emails.
                   </span>
                 </div>
 
@@ -236,7 +244,7 @@ export default function Settings() {
 
                   <input
                     type={showPassword ? "text" : "password"}
-                    placeholder="Current password"
+                    name="currentPassword" placeholder="Current password"
                   />
 
                   <button
@@ -261,7 +269,7 @@ export default function Settings() {
 
                   <input
                     type="password"
-                    placeholder="New password"
+                    name="newPassword" placeholder="New password"
                   />
                 </div>
 
@@ -270,7 +278,7 @@ export default function Settings() {
 
                   <input
                     type="password"
-                    placeholder="Repeat password"
+                    name="confirmPassword" placeholder="Repeat password"
                   />
                 </div>
               </div>
@@ -298,18 +306,15 @@ export default function Settings() {
                   <strong>Delete creator account</strong>
 
                   <p>
-                    Your page, transactions and creator data would
-                    eventually be permanently deleted.
+                    Account closure requires settling any outstanding balance. Contact the platform operator.
                   </p>
                 </div>
 
-                <button type="button">
-                  Delete account
-                </button>
+                <span>Account closure requires assistance</span>
               </div>
             </article>
 
-            <div className="settings-save-row">
+            <div className="settings-save-row">{error && <p role="alert">{error}</p>}
               {saved && (
                 <span>
                   <Check size={15} />
@@ -317,7 +322,7 @@ export default function Settings() {
                 </span>
               )}
 
-              <button type="submit">
+              <button disabled={busy} type="submit">
                 <Save size={17} />
                 Save settings
               </button>

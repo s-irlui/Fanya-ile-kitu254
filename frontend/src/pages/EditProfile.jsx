@@ -1,25 +1,20 @@
+import { api } from "../api";
+import { useAuth } from "../Auth";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
-  Camera,
   Check,
   Globe,
   MapPin,
   Save,
-  User,
 } from "lucide-react";
 
 export default function EditProfile() {
-  const [form, setForm] = useState({
-    name: "Louis Gitonga",
-    username: "louis",
-    category: "Content Creator",
-    location: "Nairobi",
-    bio: "Building, creating and sharing ideas with a growing community.",
-    website: "",
-    instagram: "",
-  });
+  const { user, setUser } = useAuth();
+  const [form, setForm] = useState({ ...user, name: user.displayName });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const [saved, setSaved] = useState(false);
 
@@ -34,9 +29,13 @@ export default function EditProfile() {
     setSaved(false);
   };
 
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    setSaved(true);
+  const handleSubmit = async (event) => {
+    event.preventDefault(); setError(""); setSaved(false); setBusy(true);
+    try {
+      const { user: updated } = await api("/api/me", { method: "PUT",
+        body: JSON.stringify({ ...form, displayName: form.name }) });
+      setUser(updated); setSaved(true);
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
 
   return (
@@ -57,7 +56,7 @@ export default function EditProfile() {
               </p>
             </div>
 
-            <Link to="/u/louis" className="view-public-btn">
+            <Link to={`/u/${user.username}`} className="view-public-btn">
               View public page
             </Link>
           </div>
@@ -75,15 +74,10 @@ export default function EditProfile() {
             </div>
 
             <div className="profile-photo-row">
-              <div className="profile-photo-preview">LG</div>
+              <div className="profile-photo-preview">{user.displayName.slice(0,2)}</div>
 
               <div>
-                <button type="button" className="upload-photo-btn">
-                  <Camera size={16} />
-                  Change photo
-                </button>
-
-                <p>JPG or PNG. Maximum 5MB.</p>
+                <label>Profile image URL<input type="url" name="avatar" value={form.avatar || ""} onChange={handleChange} /></label>
               </div>
             </div>
 
@@ -95,10 +89,10 @@ export default function EditProfile() {
   <Globe size={17} />
 
   <input
-    name="instagram"
-    value={form.instagram}
+    name="name"
+    value={form.name}
     onChange={handleChange}
-    placeholder="@username"
+    placeholder="Your display name"
   />
 </div>
               </div>
@@ -191,7 +185,7 @@ export default function EditProfile() {
               <label>Instagram</label>
 
               <div className="profile-input-wrap">
-                <Instagram size={17} />
+                <Globe size={17} />
 
                 <input
                   name="instagram"
@@ -202,7 +196,7 @@ export default function EditProfile() {
               </div>
             </div>
 
-            <div className="profile-form-footer">
+            <div className="profile-form-footer">{error && <p role="alert">{error}</p>}
               {saved && (
                 <span className="profile-saved">
                   <Check size={15} />
@@ -210,7 +204,7 @@ export default function EditProfile() {
                 </span>
               )}
 
-              <button type="submit" className="save-profile-btn">
+              <button disabled={busy} type="submit" className="save-profile-btn">
                 <Save size={17} />
                 Save changes
               </button>
@@ -220,7 +214,7 @@ export default function EditProfile() {
           <aside className="profile-preview-card">
             <span className="preview-label">Live preview</span>
 
-            <div className="preview-avatar">LG</div>
+            <div className="preview-avatar">{form.name.slice(0,2)}</div>
 
             <span className="preview-category">
               {form.category}
