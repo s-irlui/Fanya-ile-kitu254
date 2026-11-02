@@ -124,7 +124,22 @@ npm run build
 
 HTTP integration tests cover authentication/privacy, pending/failed/duplicate
 payments, fee snapshots, concurrent withdrawals, callback verification and
-password recovery. Browser visual QA was unavailable in the execution environment.
+password recovery. Responsive Chromium checks cover all 12 routes at 10 viewport widths from 320px
+to 1920px, using long names, URLs and real test transactions. They also verify
+mobile menu navigation and Escape-key focus behavior. All 120 layout checks pass.
+Phone and desktop screenshots were inspected.
+
+To run the responsive checks (build the frontend first):
+```bash
+cd frontend
+PLAYWRIGHT_BROWSERS_PATH=../.qa-tools/browsers npx playwright install chromium --only-shell
+npm run test:responsive
+```
+On Linux, install any missing browser runtime libraries using Playwright's
+`npx playwright install-deps chromium` command if needed. Set
+`RESPONSIVE_SCREENSHOTS=1` to save representative screenshots in ignored
+`.qa-tools/`. The runner starts and stops its own API with a separate test
+database; it does not use your normal accounts or move money.
 
 ## Serving a build
 
