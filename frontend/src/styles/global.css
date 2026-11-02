@@ -722,7 +722,7 @@
       rgba(8, 11, 14, 0.24),
       rgba(4, 7, 8, 0.84)
     ),
-    url("../assets/login-city.jpg");
+    url("../assets/login-city.png");
 
   background-size: cover;
   background-position: center;
@@ -1540,7 +1540,7 @@
   color: white;
 
   background:
-    url("../assets/login-city.jpg");
+    url("../assets/login-city.png");
 
   background-size: cover;
   background-position: center 45%;
@@ -5199,7 +5199,7 @@
       rgba(5, 14, 8, 0.72),
       rgba(5, 14, 8, 0.82)
     ),
-    url("../assets/login-city.jpg");
+    url("../assets/login-city.png");
 
   background-size: cover;
   background-position: center;
