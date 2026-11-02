@@ -146,12 +146,12 @@ export default function Transactions() {
                     </div>
                   </div>
 
-                  <div className="transaction-id">
+                  <div className="transaction-id" data-label="Transaction">
                     <strong>{transaction.id}</strong>
                     <span>M-Pesa support</span>
                   </div>
 
-                  <div className="transaction-date">
+                  <div className="transaction-date" data-label="Date">
                     <CalendarDays size={15} />
                     {transaction.date}
                   </div>
@@ -164,7 +164,7 @@ export default function Transactions() {
                     </span>
                   </div>
 
-                  <strong className="transaction-amount">
+                  <strong className="transaction-amount" data-label="Amount">
                     + KES {transaction.amount}
                   </strong>
                 </article>
