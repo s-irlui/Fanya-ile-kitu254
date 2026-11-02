@@ -1,3 +1,7 @@
+import { useState } from "react";
+import { api, money, initials, useRemote } from "../api";
+import { useAuth } from "../Auth";
+import ProfileQR from "../components/common/ProfileQR";
 import { Link } from "react-router-dom";
 import {
   ArrowUpRight,
@@ -10,42 +14,39 @@ import {
   Pencil,
 } from "lucide-react";
 
-const recentSupport = [
-  {
-    name: "Anonymous",
-    message: "Keep creating 🔥",
-    amount: 500,
-    time: "10 mins ago",
-  },
-  {
-    name: "Brian",
-    message: "Love what you're building",
-    amount: 250,
-    time: "1 hour ago",
-  },
-  {
-    name: "Wanjiku",
-    message: "Big fan of your work 🙌",
-    amount: 100,
-    time: "3 hours ago",
-  },
-  {
-    name: "Anonymous",
-    message: "Fanya ile kitu!",
-    amount: 200,
-    time: "Yesterday",
-  },
-];
-
 export default function Dashboard() {
+  const { user } = useAuth();
+  const { data, error, loading, reload } = useRemote("/api/me");
+  const [showQR, setShowQR] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
+  const recentSupport = (data?.tips || []).filter(t => t.status === "paid").slice(0, 8).map(t => ({
+    name: t.supporterName, message: t.message, amount: t.amount, time: new Date(t.createdAt).toLocaleString("en-KE")
+  }));
+  async function withdraw(event) {
+    event.preventDefault(); setBusy(true); setNotice("");
+    const form = Object.fromEntries(new FormData(event.currentTarget));
+    try {
+      await api("/api/withdrawals", { method: "POST", body: JSON.stringify({ amount: Number(form.amount), password: form.password, requestKey }) });
+      setNotice("Withdrawal requested. Your balance is reserved until the payout is confirmed.");
+      setRequestKey(crypto.randomUUID()); reload(); event.target.reset();
+    } catch (err) { setNotice(err.message); } finally { setBusy(false); }
+  }
+  async function settle(id, outcome) {
+    setBusy(true);
+    try { await api("/api/withdrawals/" + id + "/simulate", { method: "POST", body: JSON.stringify({ outcome }) }); reload(); }
+    catch (err) { setNotice(err.message); } finally { setBusy(false); }
+  }
+
   const copyProfileLink = async () => {
-    const profileUrl = `${window.location.origin}/u/louis`;
+    const profileUrl = `${window.location.origin}/u/${user.username}`;
 
     try {
       await navigator.clipboard.writeText(profileUrl);
-      alert("Profile link copied");
+      setNotice("Profile link copied.");
     } catch {
-      alert(profileUrl);
+      setNotice(profileUrl);
     }
   };
 
@@ -61,7 +62,7 @@ export default function Dashboard() {
 
               <h1>
                 Karibu back,
-                <span> Louis.</span>
+                <span> {user.displayName.split(" ")[0]}.</span>
               </h1>
 
               <p>
@@ -88,11 +89,11 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              <strong>KES 24,850</strong>
+              <strong>{money(data?.stats.total)}</strong>
 
               <p>
                 <TrendingUp size={14} />
-                18% this month
+                Confirmed support
               </p>
             </article>
 
@@ -105,11 +106,11 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              <strong>284</strong>
+              <strong>{data?.stats.count || 0}</strong>
 
               <p>
                 <TrendingUp size={14} />
-                32 new supporters
+                Confirmed contributions
               </p>
             </article>
 
@@ -122,9 +123,9 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              <strong>KES 18,400</strong>
+              <strong>{money(data?.stats.balance)}</strong>
 
-              <p>Ready to withdraw</p>
+              <p>Withdraw from KES 500</p>
             </article>
           </div>
         </div>
@@ -146,7 +147,7 @@ export default function Dashboard() {
                 </Link>
               </div>
 
-              <div className="support-history">
+              <div className="support-history">{loading && <p role="status">Loading payments…</p>}{error && <p role="alert">{error}</p>}{!loading && !error && !recentSupport.length && <p>No confirmed support yet. Share your page to get started.</p>}
                 {recentSupport.map((support, index) => (
                   <div
                     className="support-history-item"
@@ -182,23 +183,22 @@ export default function Dashboard() {
             <article className="dashboard-profile-card">
               <div className="dashboard-profile-header">
                 <div className="dashboard-profile-avatar">
-                  LG
+                  {initials(user.displayName)}
                 </div>
 
                 <div>
-                  <strong>Louis Gitonga</strong>
-                  <span>@louis</span>
+                  <strong>{user.displayName}</strong>
+                  <span>@{user.username}</span>
                 </div>
               </div>
 
               <p className="dashboard-profile-description">
-                Building, creating and sharing ideas with a growing
-                community.
+                {user.bio || "Tell supporters about yourself in Edit profile."}
               </p>
 
               <div className="dashboard-profile-link">
                 <span>
-                  fanyailekitu254.com/u/louis
+                  {window.location.origin}/u/{user.username}
                 </span>
 
                 <button
@@ -211,31 +211,37 @@ export default function Dashboard() {
               </div>
 
               <div className="dashboard-profile-actions">
-                <Link to="/u/louis">
+                <Link to={`/u/${user.username}`}>
                   View page
                   <ArrowUpRight size={16} />
                 </Link>
 
-                <button type="button">
+                <button type="button" onClick={() => setShowQR(v => !v)}>
                   <QrCode size={17} />
                   QR
                 </button>
               </div>
             </article>
 
-            <article className="withdraw-card">
+            {showQR && <ProfileQR username={user.username} />}<article className="withdraw-card">
               <span>Available balance</span>
 
-              <h3>KES 18,400</h3>
+              <h3>{money(data?.stats.balance)}</h3>
 
               <p>
-                Withdraw your available creator balance securely.
+                Minimum KES 500. Requests reserve your balance while payout is processed. {data?.paymentMode === "simulation" && "Simulation only — no money moves."}
               </p>
 
-              <button type="button">
-                Withdraw funds
-                <ArrowUpRight size={17} />
-              </button>
+              <form className="workflow-form" onSubmit={withdraw}>
+                <label>Amount (KES)<input name="amount" type="number" min="500" max={data?.stats.balance || 0} step="1" required /></label>
+                <label>Current password<input name="password" type="password" autoComplete="current-password" required /></label>
+                <button disabled={busy || !data?.stats.withdrawable || data?.paymentMode === "disabled"} type="submit">Request withdrawal <ArrowUpRight size={17} /></button>
+              </form>
+              <p role="status">{notice}</p>
+              {(data?.withdrawals || []).map(w => <div key={w.id}><p>{money(w.amount)} · {w.status} · {w.phone}</p>
+                {data.paymentMode === "simulation" && w.status === "requested" && <><button disabled={busy} onClick={() => settle(w.id,"paid")}>Simulate payout</button><button disabled={busy} onClick={() => settle(w.id,"failed")}>Simulate failure</button></>}
+              </div>)}
+
             </article>
           </aside>
         </div>

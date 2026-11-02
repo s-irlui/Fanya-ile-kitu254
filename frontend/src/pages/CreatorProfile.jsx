@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { api, creatorView, useRemote } from "../api";
+import ProfileQR from "../components/common/ProfileQR";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
   MapPin,
@@ -9,81 +11,89 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
-const creatorData = {
-  amani: {
-    name: "Amani Muthoni",
-    username: "amani",
-    category: "Musician",
-    location: "Nairobi",
-    initials: "AM",
-    bio: "Singer, songwriter and storyteller creating music inspired by everyday Kenyan life.",
-    supporters: 184,
-    support: "KES 12,450",
-  },
-
-  kevcreates: {
-    name: "Kevin Otieno",
-    username: "kevcreates",
-    category: "Content Creator",
-    location: "Kisumu",
-    initials: "KO",
-    bio: "Digital creator sharing stories, ideas and everyday Kenyan experiences through content.",
-    supporters: 126,
-    support: "KES 8,900",
-  },
-
-  wanjikuart: {
-    name: "Wanjiku Njeri",
-    username: "wanjikuart",
-    category: "Artist",
-    location: "Nakuru",
-    initials: "WN",
-    bio: "Visual artist creating bold Kenyan-inspired illustrations and expressive artwork.",
-    supporters: 98,
-    support: "KES 6,300",
-  },
-};
-
 const supportAmounts = [50, 100, 150, 200, 250, 500];
 
 export default function CreatorProfile() {
   const { username } = useParams();
 
-  const creator =
-    creatorData[username] || {
-      name: "Kenyan Creator",
-      username: username || "creator",
-      category: "Creator",
-      location: "Kenya",
-      initials: "KC",
-      bio: "Creating, sharing and building something meaningful with the community.",
-      supporters: 0,
-      support: "KES 0",
-    };
-
+  const { data, error, loading, reload } = useRemote("/api/creators/" + username);
+  const creator = data ? creatorView({ ...data.creator, stats: data.stats }) : null;
+  const [showQR, setShowQR] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [anonymous, setAnonymous] = useState(false);
+  const [checkout, setCheckout] = useState(null);
+  const [config, setConfig] = useState(null);
+  useEffect(() => {
+    api("/api/config").then(setConfig).catch(err => setNotice(err.message));
+    try { setCheckout(JSON.parse(sessionStorage.getItem("fk254_checkout_" + username)) || null); }
+    catch { setCheckout(null); }
+    setNotice("");
+  }, [username]);
+  useEffect(() => {
+    if (!checkout?.tip || checkout.tip.status !== "pending" || checkout.paymentMode === "simulation") return;
+    let active = true;
+    const timer = setInterval(async () => {
+      try {
+        const result = await api("/api/tips/" + checkout.tip.id, { headers: { "X-Checkout-Token": checkout.checkoutToken } });
+        if (active && result.tip.status !== "pending") {
+          const next = { ...checkout, tip: result.tip };
+          setCheckout(next);
+          sessionStorage.setItem("fk254_checkout_" + username, JSON.stringify(next));
+          reload();
+        }
+      } catch (err) { if (active) setNotice(err.message); }
+    }, 4000);
+    return () => { active = false; clearInterval(timer); };
+  }, [checkout, username, reload]);
   const [selectedAmount, setSelectedAmount] = useState(100);
   const [customAmount, setCustomAmount] = useState("");
   const [supporterName, setSupporterName] = useState("");
   const [message, setMessage] = useState("");
   const [phone, setPhone] = useState("");
 
-  const finalAmount = customAmount || selectedAmount;
+  const finalAmount = checkout?.payload?.amount || customAmount || selectedAmount;
 
-  const handleSupport = (event) => {
-    event.preventDefault();
-
-    console.log({
-      creator: creator.username,
-      amount: finalAmount,
-      supporterName,
-      message,
-      phone,
-    });
-
-    alert(
-      `M-Pesa payment request for KES ${finalAmount} will be connected to the backend next.`
-    );
+  const handleSupport = async (event) => {
+    event.preventDefault(); setBusy(true); setNotice("");
+    const storageKey = "fk254_checkout_" + username;
+    let draft = checkout;
+    if (!draft) {
+      draft = { requestKey: crypto.randomUUID(), checkoutToken: crypto.randomUUID() + crypto.randomUUID(),
+        payload: { amount: Number(finalAmount), supporterName, message, phone, anonymous } };
+      setCheckout(draft);
+      sessionStorage.setItem(storageKey, JSON.stringify(draft));
+    }
+    try {
+      const result = await api("/api/creators/" + username + "/tips", {
+        method: "POST", headers: { "X-Checkout-Token": draft.checkoutToken },
+        body: JSON.stringify({ ...draft.payload, requestKey: draft.requestKey }) });
+      const next = { ...draft, ...result };
+      setCheckout(next); sessionStorage.setItem(storageKey, JSON.stringify(next));
+    } catch (err) {
+      setNotice(err.message);
+      if (err.status && err.status < 500) {
+        setCheckout(null); sessionStorage.removeItem(storageKey);
+      }
+    } finally { setBusy(false); }
   };
+  async function simulate(outcome) {
+    setBusy(true); setNotice("");
+    try {
+      const result = await api("/api/tips/" + checkout.tip.id + "/simulate", { method: "POST",
+        headers: { "X-Checkout-Token": checkout.checkoutToken }, body: JSON.stringify({ outcome }) });
+      const next = { ...checkout, tip: result.tip };
+      setCheckout(next); sessionStorage.setItem("fk254_checkout_" + username, JSON.stringify(next)); reload();
+    } catch (err) { setNotice(err.message); } finally { setBusy(false); }
+  }
+  async function share() {
+    try {
+      await navigator.clipboard.writeText(location.origin + "/u/" + username);
+      setNotice("Profile link copied.");
+    } catch { setNotice(location.origin + "/u/" + username); }
+  }
+  if (loading && !data) return <main className="creator-profile-page"><p role="status">Loading creator…</p></main>;
+  if (error || !creator) return <main className="creator-profile-page"><p role="alert">{error || "Creator not found."}</p></main>;
 
   return (
     <main className="creator-profile-page">
@@ -91,7 +101,7 @@ export default function CreatorProfile() {
         <div className="creator-profile-inner">
           <div className="creator-profile-main">
             <div className="creator-profile-avatar">
-              {creator.initials}
+              {creator.avatar ? <img src={creator.avatar} alt="" width="96" height="96" style={{ borderRadius: "50%", objectFit: "cover" }} /> : creator.initials}
             </div>
 
             <div className="creator-profile-info">
@@ -112,7 +122,7 @@ export default function CreatorProfile() {
 
               <p className="creator-profile-bio">
                 {creator.bio}
-              </p>
+              </p>{creator.website && <a href={creator.website} target="_blank" rel="noopener noreferrer">Website</a>}{creator.instagram && <a href={`https://www.instagram.com/${creator.instagram.replace(/^@/, "")}`} target="_blank" rel="noopener noreferrer">Instagram</a>}
 
               <div className="creator-profile-stats">
                 <div>
@@ -129,12 +139,12 @@ export default function CreatorProfile() {
           </div>
 
           <div className="creator-profile-actions">
-            <button type="button">
+            <button type="button" onClick={share}>
               <Share2 size={18} />
               Share
             </button>
 
-            <button type="button">
+            <button type="button" onClick={() => setShowQR(v => !v)}>
               <QrCode size={18} />
               QR Code
             </button>
@@ -142,7 +152,7 @@ export default function CreatorProfile() {
         </div>
       </section>
 
-      <section className="support-section">
+      {showQR && <ProfileQR username={username} />}<p role="status">{notice}</p><section className="support-section">
         <div className="support-page-grid">
           <div className="support-copy">
             <span className="support-eyebrow">
@@ -160,6 +170,8 @@ export default function CreatorProfile() {
             </p>
 
             <div className="support-points">
+              {data.tips.map(tip => <div key={tip.id}><p><strong>{tip.supporterName}</strong> · KES {tip.amount}<br />{tip.message}</p></div>)}
+
               <div>
                 <CheckCircle2 size={18} />
 
@@ -207,6 +219,7 @@ export default function CreatorProfile() {
               {supportAmounts.map((amount) => (
                 <button
                   key={amount}
+                  disabled={busy || !!checkout}
                   type="button"
                   className={
                     selectedAmount === amount &&
@@ -230,7 +243,7 @@ export default function CreatorProfile() {
               <div className="support-input">
                 <span>KES</span>
 
-                <input
+                <input disabled={busy || !!checkout}
                   type="number"
                   min="10"
                   placeholder="Enter amount"
@@ -245,7 +258,7 @@ export default function CreatorProfile() {
             <div className="support-field">
               <label>Your name</label>
 
-              <input
+              <input disabled={busy || !!checkout}
                 type="text"
                 placeholder="Optional"
                 value={supporterName}
@@ -258,7 +271,7 @@ export default function CreatorProfile() {
             <div className="support-field">
               <label>Message</label>
 
-              <textarea
+              <textarea disabled={busy || !!checkout}
                 rows="3"
                 placeholder={`Say something nice to ${creator.name.split(" ")[0]}`}
                 value={message}
@@ -271,7 +284,7 @@ export default function CreatorProfile() {
             <div className="support-field">
               <label>M-Pesa phone number</label>
 
-              <input
+              <input disabled={busy || !!checkout}
                 type="tel"
                 placeholder="07XX XXX XXX"
                 value={phone}
@@ -282,15 +295,23 @@ export default function CreatorProfile() {
               />
             </div>
 
+            <label><input disabled={busy || !!checkout} type="checkbox" checked={anonymous} onChange={e => setAnonymous(e.target.checked)} /> Keep my name anonymous</label>
+            {checkout?.tip && <div className="workflow-message" role="status">
+              <strong>{checkout.tip.status === "paid" ? "Payment confirmed" : checkout.tip.status === "failed" ? "Payment failed or cancelled" : checkout.tip.status === "review" ? "Payment needs review — do not pay again" : "Payment pending"}</strong>
+              <p>KES {checkout.tip.amount} · {checkout.paymentMode === "simulation" ? "Local simulation — no money moves." : "Approve the M-Pesa prompt. Confirmation may take a moment."}</p>
+              {checkout.paymentMode === "simulation" && checkout.tip.status === "pending" && <><button type="button" disabled={busy} onClick={() => simulate("paid")}>Simulate success</button><button type="button" disabled={busy} onClick={() => simulate("failed")}>Simulate cancellation</button></>}
+              {checkout.notice && <p>{checkout.notice}</p>}<p>Checkout ID: {checkout.tip.id}</p>{["paid","failed"].includes(checkout.tip.status) && <button type="button" onClick={() => { setCheckout(null); sessionStorage.removeItem("fk254_checkout_" + username); }}>Make another contribution</button>}
+            </div>}
             <button
+              disabled={busy || !!checkout?.tip || config?.paymentMode === "disabled" || !config}
               type="submit"
               className="support-pay-button"
             >
-              Pay KES {finalAmount || 0} with M-Pesa
+              {busy ? "Please wait…" : checkout && !checkout.tip ? "Retry checkout safely" : config?.paymentMode === "simulation" ? `Test KES ${finalAmount || 0} payment` : `Pay KES ${finalAmount || 0} with M-Pesa`}
             </button>
 
-            <p className="support-payment-note">
-              You’ll receive an M-Pesa prompt on your phone.
+            <p className="support-payment-note">{config?.platformFeeBps > 0 && `A ${config.platformFeeBps / 100}% platform fee is deducted from creator earnings. `}
+              {config?.paymentMode === "simulation" ? "Simulation mode. No M-Pesa prompt or real charge." : config?.paymentMode === "disabled" ? "Payments are not enabled yet." : "You’ll receive an M-Pesa prompt on your phone."}
             </p>
           </form>
         </div>

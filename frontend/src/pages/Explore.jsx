@@ -1,3 +1,4 @@
+import { creatorView, useRemote } from "../api";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -6,57 +7,6 @@ import {
   ArrowRight,
   Sparkles,
 } from "lucide-react";
-
-const creators = [
-  {
-    name: "Amani Muthoni",
-    username: "amani",
-    category: "Musician",
-    location: "Nairobi",
-    support: "KES 12,450",
-    initials: "AM",
-  },
-  {
-    name: "Kevin Otieno",
-    username: "kevcreates",
-    category: "Content Creator",
-    location: "Kisumu",
-    support: "KES 8,900",
-    initials: "KO",
-  },
-  {
-    name: "Wanjiku Njeri",
-    username: "wanjikuart",
-    category: "Artist",
-    location: "Nakuru",
-    support: "KES 6,300",
-    initials: "WN",
-  },
-  {
-    name: "Brian Mwangi",
-    username: "brianshots",
-    category: "Photographer",
-    location: "Nairobi",
-    support: "KES 10,200",
-    initials: "BM",
-  },
-  {
-    name: "Sheila Achieng",
-    username: "sheilaspeaks",
-    category: "Podcaster",
-    location: "Mombasa",
-    support: "KES 7,850",
-    initials: "SA",
-  },
-  {
-    name: "Jay Kibet",
-    username: "jayvisuals",
-    category: "Videographer",
-    location: "Eldoret",
-    support: "KES 9,600",
-    initials: "JK",
-  },
-];
 
 const categories = [
   "All",
@@ -69,6 +19,8 @@ const categories = [
 ];
 
 export default function Explore() {
+  const { data, error, loading } = useRemote("/api/creators");
+  const creators = useMemo(() => (data?.creators || []).map(creatorView), [data]);
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
 
@@ -84,7 +36,7 @@ export default function Explore() {
 
       return matchesSearch && matchesCategory;
     });
-  }, [search, activeCategory]);
+  }, [search, activeCategory, creators]);
 
   return (
     <main className="explore-page">
@@ -145,7 +97,7 @@ export default function Explore() {
             </p>
           </div>
 
-          <div className="explore-grid">
+          {(error || loading) && <p role={error ? "alert" : "status"}>{error || "Loading creators…"}</p>}<div className="explore-grid">
             {filteredCreators.map((creator) => (
               <article
                 className="explore-creator-card"
@@ -190,7 +142,7 @@ export default function Explore() {
             ))}
           </div>
 
-          {filteredCreators.length === 0 && (
+          {!loading && !error && filteredCreators.length === 0 && (
             <div className="explore-empty">
               <h3>No creators found</h3>
               <p>Try another search or category.</p>

@@ -722,7 +722,7 @@
       rgba(8, 11, 14, 0.24),
       rgba(4, 7, 8, 0.84)
     ),
-    url("../assets/login.city.jpg");
+    url("../assets/login-city.jpg");
 
   background-size: cover;
   background-position: center;
@@ -1540,7 +1540,7 @@
   color: white;
 
   background:
-    url("../assets/login.city.jpg");
+    url("../assets/login-city.jpg");
 
   background-size: cover;
   background-position: center 45%;
@@ -5199,7 +5199,7 @@
       rgba(5, 14, 8, 0.72),
       rgba(5, 14, 8, 0.82)
     ),
-    url("../assets/login.city.jpg");
+    url("../assets/login-city.jpg");
 
   background-size: cover;
   background-position: center;
@@ -5523,3 +5523,9 @@
     padding: 25px;
   }
 }
+.workflow-form { display: grid; gap: 12px; }
+.workflow-form label { display: grid; gap: 6px; }
+.workflow-form input { padding: 12px; border: 1px solid #d1d5db; border-radius: 10px; width: 100%; color: #111; background: white; }
+.profile-qr { display: grid; justify-items: center; padding: 20px; background: white; color: #111; gap: 12px; overflow-wrap: anywhere; }
+.workflow-message { padding: 16px; border-radius: 12px; background: #f0fdf4; color: #111; }
+button:disabled { cursor: not-allowed; opacity: .6; }

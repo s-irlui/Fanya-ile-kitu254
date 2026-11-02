@@ -1,3 +1,4 @@
+import { money, useRemote } from "../api";
 import { useMemo, useState } from "react";
 import {
   Search,
@@ -6,50 +7,22 @@ import {
   CalendarDays,
 } from "lucide-react";
 
-const transactions = [
-  {
-    id: "TXN-240901",
-    supporter: "Brian",
-    amount: 500,
-    status: "Completed",
-    date: "Sep 10, 2026",
-    message: "Keep creating 🔥",
-  },
-  {
-    id: "TXN-240902",
-    supporter: "Anonymous",
-    amount: 250,
-    status: "Completed",
-    date: "Sep 10, 2026",
-    message: "Love the work",
-  },
-  {
-    id: "TXN-240903",
-    supporter: "Wanjiku",
-    amount: 100,
-    status: "Completed",
-    date: "Sep 9, 2026",
-    message: "Fanya ile kitu!",
-  },
-  {
-    id: "TXN-240904",
-    supporter: "Kevin",
-    amount: 1000,
-    status: "Completed",
-    date: "Sep 8, 2026",
-    message: "Big support from me",
-  },
-  {
-    id: "TXN-240905",
-    supporter: "Anonymous",
-    amount: 150,
-    status: "Pending",
-    date: "Sep 8, 2026",
-    message: "More wins",
-  },
-];
-
 export default function Transactions() {
+  const { data, error, loading } = useRemote("/api/me");
+  const transactions = useMemo(() => (data?.tips || []).map(t => ({ ...t, supporter: t.supporterName,
+    status: t.status === "paid" ? "Completed" : t.status === "pending" ? "Pending" : t.status === "review" ? "Review" : "Failed",
+    date: new Date(t.createdAt).toLocaleDateString("en-KE") })), [data]);
+  const thisMonth = (data?.tips || []).filter(t => t.status === "paid" &&
+    new Date(t.createdAt).getMonth() === new Date().getMonth() &&
+    new Date(t.createdAt).getFullYear() === new Date().getFullYear()).reduce((sum,t) => sum+t.amount,0);
+  function exportCsv() {
+    const cell = value => '"' + String(value ?? "").replace(/^[\s]*[=+@-]/, "'$&").replaceAll('"', '""') + '"';
+    const rows = [["ID","Supporter","Amount (KES)","Status","Date","Message"], ...transactions.map(t => [t.id,t.supporter,t.amount,t.status,t.date,t.message])];
+    const url = URL.createObjectURL(new Blob([rows.map(r => r.map(cell).join(",")).join("\r\n")], { type:"text/csv;charset=utf-8" }));
+    const a = document.createElement("a"); a.href=url; a.download="fanya254-transactions.csv"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
 
@@ -68,7 +41,7 @@ export default function Transactions() {
 
       return matchesSearch && matchesFilter;
     });
-  }, [search, filter]);
+  }, [search, filter, transactions]);
 
   return (
     <main className="transactions-page">
@@ -83,7 +56,7 @@ export default function Transactions() {
               </p>
             </div>
 
-            <button type="button" className="export-btn">
+            <button type="button" className="export-btn" onClick={exportCsv} disabled={loading || !!error}>
               <Download size={17} />
               Export
             </button>
@@ -92,19 +65,19 @@ export default function Transactions() {
           <div className="transaction-summary-grid">
             <article>
               <span>Total received</span>
-              <strong>KES 24,850</strong>
+              <strong>{money(data?.stats.total)}</strong>
               <p>All time support</p>
             </article>
 
             <article>
               <span>This month</span>
-              <strong>KES 8,450</strong>
-              <p>September 2026</p>
+              <strong>{money(thisMonth)}</strong>
+              <p>{new Date().toLocaleDateString("en-KE", { month:"long", year:"numeric" })}</p>
             </article>
 
             <article>
               <span>Transactions</span>
-              <strong>284</strong>
+              <strong>{transactions.length}</strong>
               <p>Across your page</p>
             </article>
           </div>
@@ -128,7 +101,7 @@ export default function Transactions() {
             </div>
 
             <div className="transactions-filters">
-              {["All", "Completed", "Pending"].map(
+              {["All", "Completed", "Pending", "Failed", "Review"].map(
                 (status) => (
                   <button
                     key={status}
@@ -154,7 +127,7 @@ export default function Transactions() {
               <span>Amount</span>
             </div>
 
-            <div className="transactions-list">
+            <div className="transactions-list">{(error || loading) && <p role={error ? "alert" : "status"}>{error || "Loading transactions…"}</p>}
                {filteredTransactions.map((transaction) => (
                 <article
                   className="transaction-row"
@@ -198,7 +171,7 @@ export default function Transactions() {
               ))}
             </div>
 
-            {filteredTransactions.length === 0 && (
+            {!loading && !error && filteredTransactions.length === 0 && (
               <div className="transactions-empty">
                 <ArrowDownToLine size={26} />
                 <h3>No transactions found</h3>

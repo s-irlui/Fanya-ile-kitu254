@@ -1,3 +1,4 @@
+import { creatorView, useRemote } from "../api";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -8,37 +9,9 @@ import {
   MapPin,
 } from "lucide-react";
 
-const creators = [
-  {
-    id: 1,
-    name: "Amani Muthoni",
-    username: "amani",
-    category: "Musician",
-    location: "Nairobi",
-    support: "KES 12,450",
-    initials: "AM",
-  },
-  {
-    id: 2,
-    name: "Kevin Otieno",
-    username: "kevcreates",
-    category: "Content Creator",
-    location: "Kisumu",
-    support: "KES 8,900",
-    initials: "KO",
-  },
-  {
-    id: 3,
-    name: "Wanjiku Njeri",
-    username: "wanjikuart",
-    category: "Artist",
-    location: "Nakuru",
-    support: "KES 6,300",
-    initials: "WN",
-  },
-];
-
 export default function Home() {
+  const { data, error, loading } = useRemote("/api/creators");
+  const creators = (data?.creators || []).slice(0,3).map(creatorView);
   return (
     <>
       {/* HERO */}
@@ -80,15 +53,15 @@ export default function Home() {
 
             <div className="hero-numbers">
               <div>
-                <strong>1K+</strong>
+                <strong>{data?.creators.length || 0}</strong>
                 <span>Creators</span>
               </div>
 
               <div className="number-divider" />
 
               <div>
-                <strong>50K+</strong>
-                <span>Supporters</span>
+                <strong>{(data?.creators || []).reduce((n,c) => n+c.stats.count,0)}</strong>
+                <span>Contributions</span>
               </div>
 
               <div className="number-divider" />
@@ -131,7 +104,7 @@ export default function Home() {
             </Link>
           </div>
 
-          <div className="creator-grid">
+          <div className="creator-grid">{(error || loading) && <p role={error ? "alert" : "status"}>{error || "Loading creators…"}</p>}{!loading && !error && !creators.length && <p>Be the first creator to join the community.</p>}
             {creators.map((creator) => (
               <article
                 key={creator.id}
