@@ -50,6 +50,10 @@ try {
   } catch { /* Normal installations use their system browser libraries. */ }
   browser = await chromium.launch({ headless: true, env: browserEnv });
   const context = await browser.newContext();
+  await context.addInitScript(() => {
+    Object.defineProperty(crypto,"randomUUID",{value:undefined,configurable:true});
+  });
+
   const user = "responsive_creator_check";
   const password = "Responsive123!";
   let response = await context.request.post(base + "/api/auth/signup", { data: {
@@ -222,6 +226,25 @@ try {
   await page.getByRole("link", { name: "Download event poster", exact: true }).waitFor();
   assert((await page.getByRole("link", { name: "Download event poster", exact: true }).getAttribute("href")).startsWith("data:image/png"));
   assert((await page.getByRole("link", { name: "WhatsApp", exact: true }).getAttribute("href")).includes(encodeURIComponent("/u/" + user)));
+  await page.route("**/api/config", async route => {
+    const upstream=await route.fetch();
+    const data=await upstream.json();
+    await route.fulfill({response:upstream,json:{...data,shareOrigin:"http://192.168.100.8:5173"}});
+  });
+  await page.goto(base+"/u/"+user,{waitUntil:"networkidle"});
+  await page.getByRole("button",{name:"QR Code",exact:true}).click();
+  await page.getByAltText("QR code linking to http://192.168.100.8:5173/u/"+user,{exact:true}).waitFor();
+  assert((await page.getByRole("link",{name:"WhatsApp",exact:true}).getAttribute("href")).includes(
+    encodeURIComponent("http://192.168.100.8:5173/u/"+user)));
+  await page.locator('input[type="tel"]').fill("0711111111");
+  const lanCheckout=page.waitForResponse(r=>r.url().endsWith("/api/creators/"+user+"/tips") && r.request().method()==="POST");
+  await page.getByRole("button",{name:/Test KES .* payment/}).click();
+  assert.equal((await lanCheckout).status(),201);
+  await page.getByRole("button",{name:"Simulate cancellation",exact:true}).click();
+  await page.getByText("Payment failed or cancelled",{exact:true}).waitFor();
+  await page.unroute("**/api/config");
+  console.log("Passed LAN QR destination and phone HTTP checkout without crypto.randomUUID.");
+
   const preview = await context.request.get(base + "/u/" + user);
   assert((await preview.text()).includes('property="og:image"'));
 

@@ -49,6 +49,25 @@ def validate_config():
         raise RuntimeError("Live payments require an HTTPS APP_ORIGIN.")
 
 
+def allowed_request_origin(origin):
+    if not origin or origin == ORIGIN:
+        return True
+    if MODE == "daraja-live":
+        return False
+    # Development-only exact origins, never wildcards or arbitrary public sites.
+    if origin not in os.getenv("DEV_ALLOWED_ORIGINS","").split(","):
+        return False
+    try:
+        parsed=urlsplit(origin)
+        valid_host=parsed.hostname == "localhost" or (
+            ipaddress.ip_address(parsed.hostname).is_private if parsed.hostname else False)
+        return bool(parsed.scheme == "http" and valid_host and not parsed.username
+                    and not parsed.password and not parsed.path and not parsed.query
+                    and not parsed.fragment and parsed.port == urlsplit(ORIGIN).port)
+    except ValueError:
+        return False
+
+
 def stamp():
     return datetime.now(timezone.utc).isoformat()
 
@@ -338,7 +357,7 @@ class Handler(BaseHTTPRequestHandler):
             self.body = {}
             if self.command in ("POST", "PUT"):
                 origin = self.headers.get("Origin")
-                require(not origin or origin == ORIGIN, "Request origin is not allowed.", 403)
+                require(allowed_request_origin(origin), "Request origin is not allowed.", 403)
                 size = int(self.headers.get("Content-Length", "0"))
                 require(0 <= size <= (1500000 if path == "/api/me/avatar" else 100000), "Request is too large.", 413)
                 require(self.headers.get("Content-Type", "").split(";")[0] == "application/json",
@@ -369,7 +388,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/api/health":
             return {"ok": True, "paymentMode": MODE, "database": "ok"}, 200, None
         if method == "GET" and path == "/api/config":
-            return {"paymentMode": MODE, "unitPrice": 50, "minimumWithdrawal": 500,
+            return {"paymentMode": MODE, "shareOrigin": ORIGIN, "unitPrice": 50, "minimumWithdrawal": 500,
                     "platformFeeBps": FEE_BPS, "passwordResetEnabled": bool(os.getenv("SMTP_HOST")) or MODE == "simulation"}, 200, None
 
         if method == "POST" and path in ("/api/auth/signup", "/api/auth/login"):

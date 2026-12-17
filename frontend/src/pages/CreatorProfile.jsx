@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useLanguage } from "../Language";
-import { api, creatorView, useRemote } from "../api";
+import { api, creatorView, useRemote, requestId } from "../api";
 import ProfileQR from "../components/common/ProfileQR";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
@@ -66,7 +66,7 @@ export default function CreatorProfile() {
     const storageKey = "fk254_checkout_" + username;
     let draft = checkout;
     if (!draft) {
-      draft = { requestKey: crypto.randomUUID(), checkoutToken: crypto.randomUUID() + crypto.randomUUID(),
+      draft = { requestKey: requestId(), checkoutToken: requestId() + requestId(),
         payload: { amount: Number(finalAmount), supporterName, message, phone, anonymous } };
       setCheckout(draft);
       sessionStorage.setItem(storageKey, JSON.stringify(draft));
@@ -93,11 +93,12 @@ export default function CreatorProfile() {
       setCheckout(next); sessionStorage.setItem("fk254_checkout_" + username, JSON.stringify(next)); reload();
     } catch (err) { setNotice(err.message); } finally { setBusy(false); }
   }
+  const profileLink = (config?.shareOrigin || location.origin) + "/u/" + username;
   async function share() {
     try {
-      await navigator.clipboard.writeText(location.origin + "/u/" + username);
+      await navigator.clipboard.writeText(profileLink);
       setNotice("Profile link copied.");
-    } catch { setNotice(location.origin + "/u/" + username); }
+    } catch { setNotice(profileLink); }
   }
   if (loading && !data) return <main className="creator-profile-page"><p role="status">Loading creator…</p></main>;
   if (error || !creator) return <main className="creator-profile-page"><p role="alert">{error || "Creator not found."}</p></main>;

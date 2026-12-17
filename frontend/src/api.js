@@ -97,3 +97,18 @@ export const money = value => "KES " + Number(value || 0).toLocaleString("en-KE"
 export const initials = value => (value || "").split(" ").map(v => v[0]).slice(0, 2).join("").toUpperCase();
 export const creatorView = c => ({ ...c, name: c.displayName, initials: initials(c.displayName),
   supporters: c.stats?.count || 0, support: money(c.stats?.total) });
+
+// getRandomValues remains available on local HTTP Wi-Fi addresses where
+// crypto.randomUUID is restricted to secure contexts.
+export function requestId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = [...bytes].map(value => value.toString(16).padStart(2, "0")).join("");
+  return hex.slice(0,8)+"-"+hex.slice(8,12)+"-"+hex.slice(12,16)+"-"+hex.slice(16,20)+"-"+hex.slice(20);
+}
+export function useProfileLink(username) {
+  const { data, error } = useRemote("/api/config");
+  return { link: data ? (data.shareOrigin || location.origin) + "/u/" + encodeURIComponent(username) : "",
+    error };
+}

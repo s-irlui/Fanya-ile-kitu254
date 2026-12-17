@@ -208,3 +208,31 @@ Technical references used for implementation:
 - Pillow image API: https://pillow.readthedocs.io/en/stable/reference/Image.html
 - Gunicorn deployment: https://gunicorn.org/deploy/
 - Caddy reverse proxy: https://caddyserver.com/docs/caddyfile/directives/reverse_proxy
+
+## Scan a creator QR on the same Wi-Fi
+
+Localhost links cannot be opened from another device. LAN preview advertises the
+computer's Wi-Fi URL through /api/config so QR artwork, posters, copy-link and
+WhatsApp sharing all use the same reachable creator address.
+
+On Windows/WSL, run scripts/enable-lan.ps1 in an Administrator PowerShell once.
+It forwards only Wi-Fi TCP 5173 to WSL and allows only local-subnet traffic on the
+Wi-Fi interface. It does not change the network category or router settings.
+Administrator approval is required; cancellation leaves Windows unchanged.
+
+Then start from Ubuntu/WSL:
+```bash
+cd ~/ft17/Fanya-ile-kitu254
+PAYMENT_MODE=simulation DATABASE_PATH=backend/data/simulation.sqlite3 npm run dev:lan
+```
+
+Keep both devices on the same Wi-Fi, open the printed Wi-Fi URL, and regenerate
+any downloaded QR/poster. Old localhost QR images do not update automatically.
+Guest/isolated Wi-Fi may block communication between devices. Rerun the Windows
+helper if the PC or WSL address changes. Disable this Windows forwarding and
+firewall exception with scripts/enable-lan.ps1 -Disable as Administrator.
+
+LAN preview uses HTTP for local testing and refuses live payment mode. Browser
+request IDs use cryptographic getRandomValues so phone checkout works even when
+the secure-context randomUUID API is unavailable. Normal public deployment still
+requires HTTPS.

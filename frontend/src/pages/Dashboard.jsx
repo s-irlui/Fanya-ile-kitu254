@@ -1,6 +1,6 @@
 import CreatorInsights from "../components/common/CreatorInsights";
 import { useState } from "react";
-import { api, money, initials, useRemote } from "../api";
+import { api, money, initials, useRemote, requestId, useProfileLink } from "../api";
 import { useAuth } from "../Auth";
 import ProfileQR from "../components/common/ProfileQR";
 import { Link } from "react-router-dom";
@@ -17,11 +17,12 @@ import {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const { link: profileLink } = useProfileLink(user.username);
   const { data, error, loading, reload, refreshError } = useRemote("/api/me", 5000);
   const [showQR, setShowQR] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
+  const [requestKey, setRequestKey] = useState(() => requestId());
   const recentSupport = (data?.tips || []).filter(t => t.status === "paid").slice(0, 8).map(t => ({
     name: t.supporterName, message: t.message, amount: t.amount, time: new Date(t.createdAt).toLocaleString("en-KE")
   }));
@@ -31,7 +32,7 @@ export default function Dashboard() {
     try {
       await api("/api/withdrawals", { method: "POST", body: JSON.stringify({ amount: Number(form.amount), password: form.password, requestKey }) });
       setNotice("Withdrawal requested. Your balance is reserved until the payout is confirmed.");
-      setRequestKey(crypto.randomUUID()); reload(); event.target.reset();
+      setRequestKey(requestId()); reload(); event.target.reset();
     } catch (err) { setNotice(err.message); } finally { setBusy(false); }
   }
   async function settle(id, outcome) {
@@ -41,7 +42,8 @@ export default function Dashboard() {
   }
 
   const copyProfileLink = async () => {
-    const profileUrl = `${window.location.origin}/u/${user.username}`;
+    const profileUrl = profileLink;
+    if (!profileUrl) return setNotice("Your share link is still loading. Please try again.");
 
     try {
       await navigator.clipboard.writeText(profileUrl);
@@ -202,7 +204,7 @@ export default function Dashboard() {
 
               <div className="dashboard-profile-link">
                 <span>
-                  {window.location.origin}/u/{user.username}
+                  {profileLink || "Preparing share link…"}
                 </span>
 
                 <button

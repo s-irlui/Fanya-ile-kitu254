@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "python3 scripts/dev.py",
+    "dev:lan": "python3 scripts/dev.py --lan",
     "build": "npm --prefix frontend run build",
     "test": "python3 scripts/test.py",
     "setup:mpesa": "python3 scripts/setup_mpesa.py",

@@ -1,11 +1,13 @@
+import { useProfileLink } from "../../api";
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 export default function ProfileQR({ username, displayName }) {
   const [url, setUrl] = useState("");
   const [poster, setPoster] = useState("");
   const [error, setError] = useState("");
-  const link = location.origin + "/u/" + username;
+  const { link, error: linkError } = useProfileLink(username);
   useEffect(() => {
+    if (!link) return;
     let active = true;
     setError(""); setPoster(""); setUrl("");
     async function generate() {
@@ -41,7 +43,7 @@ export default function ProfileQR({ username, displayName }) {
       else { await navigator.clipboard.writeText(link); setError("Profile link copied."); }
     } catch (err) { if (err.name !== "AbortError") setError("Could not share automatically. Copy the link below."); }
   }
-  return <div className="profile-qr">{error && <p role="status">{error}</p>}{url && <>
+  return <div className="profile-qr">{!link && <p role="status">{linkError || "Preparing share link…"}</p>}{error && <p role="status">{error}</p>}{url && <>
     <img src={url} width="240" height="240" alt={"QR code linking to " + link} />
     <div className="qr-actions"><a href={url} download={username + "-qr.png"}>Download QR</a>{poster && <a href={poster} download={username + "-poster.png"}>Download event poster</a>}<button type="button" onClick={share}>Share page</button><a href={"https://wa.me/?text=" + encodeURIComponent("Support my work on Fanya ile kitu254: " + link)} target="_blank" rel="noopener noreferrer">WhatsApp</a></div>
   </>}<p>{link}</p></div>;
