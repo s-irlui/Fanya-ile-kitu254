@@ -1,0 +1,14 @@
+{
+  "name": "fanya-ile-kitu254",
+  "private": true,
+  "scripts": {
+    "dev": "python3 scripts/dev.py",
+    "build": "npm --prefix frontend run build",
+    "test": "python3 scripts/test.py",
+    "setup:mpesa": "python3 scripts/setup_mpesa.py",
+    "check:setup": "python3 scripts/check_setup.py",
+    "check:launch": "python3 scripts/check_launch.py",
+    "sandbox:callbacks": ".venv/bin/python scripts/sandbox_callbacks.py",
+    "dev:sandbox": "PAYMENT_MODE=daraja-sandbox DATABASE_PATH=backend/data/daraja-sandbox.sqlite3 DEV_FRONTEND_PORT=5180 PORT=3010 python3 scripts/dev.py"
+  }
+}

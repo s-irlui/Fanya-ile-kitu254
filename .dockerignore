@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+!.env.example
+**/node_modules
+**/dist
+**/__pycache__
+backend/data
+.qa-tools
+.dependency-backup
+
+.venv
+**/*.sqlite3*
+.env~
+**/*.swp
+**/*.swo

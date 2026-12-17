@@ -1,3 +1,5 @@
+> **Updated implementation:** Start here: [Launch and operations guide](LAUNCH.md). Run from the repository root with `npm run dev` after installing backend dependencies into `.venv`. The launcher starts the API, worker and frontend with matching origins. Real payments remain disabled until configured.
+
 # Fanya ile kitu 254
 
 Creator support for Kenya, keeping the existing React frontend and Kenyan visual style.
@@ -7,31 +9,21 @@ Creator support for Kenya, keeping the existing React frontend and Kenyan visual
 Requirements: Python 3.10+ and Node 22.12+ (Node 24 recommended).
 
 ```bash
-# Terminal 1 — explicit local simulation, no real money
-PAYMENT_MODE=simulation APP_ORIGIN=http://localhost:5173 python3 backend/server.py
-
-# Terminal 2
-cd frontend
-npm ci
-npm run dev
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt
+npm --prefix frontend ci
+# Starts API, worker and frontend together. This moves no money.
+PAYMENT_MODE=simulation DATABASE_PATH=backend/data/simulation.sqlite3 npm run dev
 ```
 
-Open http://localhost:5173. Create your own account with a Kenyan M-Pesa number.
-There are no seeded accounts, passwords, balances or fictional creators.
+Open http://localhost:5173 and create an account. Existing private settings in
+.env are loaded automatically; process environment variables take priority.
+There are no seeded public accounts or invented balances. Keep .env out of Git.
 
-For environment-file configuration:
-```bash
-cp .env.example .env
-# Edit .env, then load it into your shell:
-set -a
-. ./.env
-set +a
-python3 backend/server.py
-```
-Use separate DATABASE_PATH files for simulation, Daraja sandbox and live operation.
-Startup rejects switching payment mode on a database containing transactions.
-The default payment mode is disabled. Real secrets belong in environment variables;
-never commit .env or runtime data.
+Use separate DATABASE_PATH files for simulation, Daraja sandbox and live.
+`npm run check:setup -- --verify-sandbox` checks saved sandbox OAuth credentials
+without initiating a payment. `npm run check:launch` reports missing live
+configuration without exposing secrets or changing settings.
 
 ## Workflows
 
@@ -50,9 +42,10 @@ never commit .env or runtime data.
   password changes require the current password.
 - Password reset links expire after 30 minutes, work once, and revoke sessions.
 
-Notification preferences are stored; supporter and payout notification email
-delivery is not implemented. Account deletion requires operator assistance.
-Profile photos currently use image URLs, not file uploads.
+Supporter and payout notifications are queued for the worker to deliver over SMTP.
+Phone verification supports configured Twilio SMS. Simulation messages stay local.
+Creators can upload photos and request closure; final closure is operator-reviewed.
+See LAUNCH.md for setup, supported behavior and remaining external launch steps.
 
 ## M-Pesa collection
 
@@ -72,23 +65,31 @@ phone, amount, receipt uniqueness and upstream STK Query result are checked
 before crediting a creator. Duplicate notifications cannot credit twice.
 
 Use PAYMENT_MODE=daraja-live only after your own sandbox acceptance tests and
-provider onboarding. No real Daraja call has been exercised in this checkout;
-automated provider tests mock the external API. No credentials were supplied.
+provider onboarding. Saved credentials passed sandbox OAuth during this work.
+OAuth verifies authentication only: completed collection, passkey correctness,
+live merchant approval and payout acceptance still need provider tests.
+Automated payment/payout tests mock external transfers.
 
 Browser-generated request keys and secret checkout tokens allow safe retries and
-private status polling. A provider timeout is marked for review and is never
-automatically charged again. Lost callbacks remain pending: scheduled
-reconciliation and operational recovery for missing provider references are
-still required before unattended production operation. Do not tell a supporter
+private status polling. Dashboard balances, transaction history and payouts refresh
+automatically every five seconds in visible tabs. Updates resume on reconnect or
+focus and retain confirmed data during a temporary network outage. A provider timeout is marked for review and is never
+automatically charged again. Lost callbacks remain pending: the worker now schedules
+queries for known checkout references. Authenticated STK and payout callbacks are
+stored before verification and replayed after transient failures or early arrival.
+The operator recovery command records
+verified evidence. Missing provider references still need provider investigation. Do not tell a supporter
 to repay an uncertain charge without reconciling it with the provider.
 
 ## Withdrawals
 
 In simulation mode the dashboard can explicitly simulate payout success/failure.
 In Daraja modes requests reserve funds and enter an operator queue.
-**Automatic M-Pesa B2C disbursement is not implemented.** Operators must send the
-payout using their approved provider channel, verify its final status, and
-record the actual receipt locally:
+**Opt-in M-Pesa B2C disbursement is implemented in the worker** with destination
+verification, a durable single-attempt claim, callback correlation and amount/phone
+checks. It requires provider acceptance and AUTO_PAYOUTS=1. Uncertain attempts
+stay reserved for review. With automation disabled, operators use their approved
+provider channel and record the actual verified receipt locally:
 
 ```bash
 python3 backend/manage.py list-withdrawals
@@ -117,16 +118,17 @@ unknown emails.
 ## Verification
 
 ```bash
-python3 -m unittest discover -s backend -v
+.venv/bin/python -m unittest discover -s backend -v
 cd frontend
 npm run build
 ```
 
 HTTP integration tests cover authentication/privacy, pending/failed/duplicate
 payments, fee snapshots, concurrent withdrawals, callback verification and
-password recovery. Responsive Chromium checks cover all 12 routes at 10 viewport widths from 320px
+password recovery. Responsive Chromium checks cover all 18 routes at 10 viewport widths from 320px
 to 1920px, using long names, URLs and real test transactions. They also verify
-mobile menu navigation and Escape-key focus behavior. All 120 layout checks pass.
+mobile menu navigation and Escape-key focus behavior. All 180 layout checks pass, plus browser workflows for automatic balances, payment/payout receipts, reconnect
+recovery, verification, support, uploads, QR posters, metadata and language selection.
 Phone and desktop screenshots were inspected.
 
 To run the responsive checks (build the frontend first):
@@ -159,8 +161,9 @@ and session tokens are hashed at rest. SQLite transactions serialize balance
 changes. Treat this as a single-node app; backups must include a consistent
 SQLite snapshot (including WAL state), not a copy of only an actively written DB.
 
-Production work remaining: automatic provider payouts, scheduled reconciliation,
-verified email/phone ownership and payout-destination verification, transaction
-reversals/refunds, account closure, notification delivery, operational monitoring
-and deployment/provider acceptance. This implementation is not a claim of full
+External launch work remaining: configured provider/SMS/SMTP credentials, real
+sandbox/live acceptance, public hosting/DNS, reviewed business policies, off-server
+backup schedules and monitoring alerts, and physical-device/creator pilot testing.
+Automatic reversal submission, partial refunds and full
+site translation remain follow-up work; operator-reviewed full refunds are supported. This implementation is not a claim of full
 feature parity with another service's private backend.

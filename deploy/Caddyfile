@@ -1,0 +1,11 @@
+{$APP_DOMAIN} {
+    encode zstd gzip
+    request_body {
+        max_size 2MB
+    }
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy api:3000 {
+        header_up X-Real-IP {remote_host}
+    }
+    # Access logging is intentionally disabled: callback paths contain bearer secrets.
+}
