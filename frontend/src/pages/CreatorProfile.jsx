@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { useLanguage } from "../Language";
 import { api, creatorView, useRemote } from "../api";
 import ProfileQR from "../components/common/ProfileQR";
 import { useEffect, useState } from "react";
@@ -15,6 +17,8 @@ const supportAmounts = [50, 100, 150, 200, 250, 500];
 
 export default function CreatorProfile() {
   const { username } = useParams();
+  const { t } = useLanguage();
+  useEffect(() => { api("/api/creators/" + username + "/view", { method: "POST", body: "{}" }).catch(() => {}); }, [username]);
 
   const { data, error, loading, reload } = useRemote("/api/creators/" + username);
   const creator = data ? creatorView({ ...data.creator, stats: data.stats }) : null;
@@ -31,12 +35,12 @@ export default function CreatorProfile() {
     setNotice("");
   }, [username]);
   useEffect(() => {
-    if (!checkout?.tip || checkout.tip.status !== "pending" || checkout.paymentMode === "simulation") return;
+    if (!checkout?.tip || !["pending","review"].includes(checkout.tip.status) || checkout.paymentMode === "simulation") return;
     let active = true;
     const timer = setInterval(async () => {
       try {
         const result = await api("/api/tips/" + checkout.tip.id, { headers: { "X-Checkout-Token": checkout.checkoutToken } });
-        if (active && result.tip.status !== "pending") {
+        if (active && result.tip.status !== checkout.tip.status) {
           const next = { ...checkout, tip: result.tip };
           setCheckout(next);
           sessionStorage.setItem("fk254_checkout_" + username, JSON.stringify(next));
@@ -152,12 +156,13 @@ export default function CreatorProfile() {
         </div>
       </section>
 
-      {showQR && <ProfileQR username={username} />}<p role="status">{notice}</p><section className="support-section">
+      {config?.paymentMode === "daraja-sandbox" && <p className="tools-notice" role="status">Daraja sandbox test environment. No real money moves.</p>}
+      {showQR && <ProfileQR username={username} displayName={creator.name} />}<p role="status">{notice}</p><section className="support-section">
         <div className="support-page-grid">
           <div className="support-copy">
             <span className="support-eyebrow">
               <Heart size={15} />
-              Support this creator
+              {t("Support this creator", "Changia mbunifu huyu")}
             </span>
 
             <h2>
@@ -204,7 +209,7 @@ export default function CreatorProfile() {
           >
             <div className="support-payment-heading">
               <div>
-                <span>Support amount</span>
+                <span>{t("Support amount", "Kiasi cha mchango")}</span>
                 <h3>
                   KES {finalAmount || 0}
                 </h3>
@@ -282,7 +287,7 @@ export default function CreatorProfile() {
             </div>
 
             <div className="support-field">
-              <label>M-Pesa phone number</label>
+              <label>{t("M-Pesa phone number", "Nambari ya M-Pesa")}</label>
 
               <input disabled={busy || !!checkout}
                 type="tel"
@@ -295,12 +300,12 @@ export default function CreatorProfile() {
               />
             </div>
 
-            <label><input disabled={busy || !!checkout} type="checkbox" checked={anonymous} onChange={e => setAnonymous(e.target.checked)} /> Keep my name anonymous</label>
+            <label><input disabled={busy || !!checkout} type="checkbox" checked={anonymous} onChange={e => setAnonymous(e.target.checked)} /> {t("Keep my name anonymous", "Ficha jina langu")}</label>
             {checkout?.tip && <div className="workflow-message" role="status">
               <strong>{checkout.tip.status === "paid" ? "Payment confirmed" : checkout.tip.status === "failed" ? "Payment failed or cancelled" : checkout.tip.status === "review" ? "Payment needs review — do not pay again" : "Payment pending"}</strong>
               <p>KES {checkout.tip.amount} · {checkout.paymentMode === "simulation" ? "Local simulation — no money moves." : "Approve the M-Pesa prompt. Confirmation may take a moment."}</p>
               {checkout.paymentMode === "simulation" && checkout.tip.status === "pending" && <><button type="button" disabled={busy} onClick={() => simulate("paid")}>Simulate success</button><button type="button" disabled={busy} onClick={() => simulate("failed")}>Simulate cancellation</button></>}
-              {checkout.notice && <p>{checkout.notice}</p>}<p>Checkout ID: {checkout.tip.id}</p>{["paid","failed"].includes(checkout.tip.status) && <button type="button" onClick={() => { setCheckout(null); sessionStorage.removeItem("fk254_checkout_" + username); }}>Make another contribution</button>}
+              {checkout.notice && <p>{checkout.notice}</p>}<p className="checkout-reference">Checkout ID: {checkout.tip.id}</p><p className="checkout-status-help">{checkout.tip.status === "paid" ? "Your contribution is confirmed. Thank you for supporting this creator." : checkout.tip.status === "failed" ? "This checkout was not confirmed. If your phone shows a debit, contact support before trying again." : "Keep this reference. If your phone shows a debit, do not pay again while confirmation is pending."} <Link to="/faq#contact">Get payment help</Link></p>{["paid","failed"].includes(checkout.tip.status) && <button type="button" onClick={() => { setCheckout(null); sessionStorage.removeItem("fk254_checkout_" + username); }}>Make another contribution</button>}
             </div>}
             <button
               disabled={busy || !!checkout?.tip || config?.paymentMode === "disabled" || !config}
@@ -310,7 +315,7 @@ export default function CreatorProfile() {
               {busy ? "Please wait…" : checkout && !checkout.tip ? "Retry checkout safely" : config?.paymentMode === "simulation" ? `Test KES ${finalAmount || 0} payment` : `Pay KES ${finalAmount || 0} with M-Pesa`}
             </button>
 
-            <p className="support-payment-note">{config?.platformFeeBps > 0 && `A ${config.platformFeeBps / 100}% platform fee is deducted from creator earnings. `}
+            <p className="support-payment-note">By contributing, you accept the <Link to="/terms">terms</Link> and <Link to="/privacy">privacy notice</Link>. </p><p className="support-payment-note">{config?.platformFeeBps > 0 && `A ${config.platformFeeBps / 100}% platform fee is deducted from creator earnings. `}
               {config?.paymentMode === "simulation" ? "Simulation mode. No M-Pesa prompt or real charge." : config?.paymentMode === "disabled" ? "Payments are not enabled yet." : "You’ll receive an M-Pesa prompt on your phone."}
             </p>
           </form>

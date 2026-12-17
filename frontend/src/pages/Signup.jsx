@@ -1,6 +1,6 @@
 import { api } from "../api";
 import { useAuth } from "../Auth";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Eye,
@@ -21,13 +21,15 @@ export default function Signup() {
   const { setUser } = useAuth();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const errorRef = useRef(null);
+  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
   const handleSubmit = async (event) => {
     event.preventDefault();
     const form = Object.fromEntries(new FormData(event.currentTarget));
     if (form.password !== form.confirmPassword) return setError("Passwords do not match.");
     setBusy(true); setError("");
     try {
-      const result = await api("/api/auth/signup", { method: "POST", body: JSON.stringify({ ...form, termsAccepted: form.termsAccepted === "on" }) });
+      const result = await api("/api/auth/signup", { method: "POST", body: JSON.stringify({ ...form, username: form.username.trim().replace(/^@/, "").toLowerCase(), termsAccepted: form.termsAccepted === "on" }) });
       setUser(result.user);
       navigate("/dashboard", { replace: true });
     } catch (err) { setError(err.message); } finally { setBusy(false); }
@@ -117,6 +119,7 @@ export default function Signup() {
             </div>
 
             <form onSubmit={handleSubmit} className="login-form">
+              {error && <p id="signup-error" ref={errorRef} tabIndex={-1} role="alert" className="tools-error">{error}</p>}
               <div className="form-group"><label>M-Pesa mobile number</label><div className="input-wrap"><input name="phone" type="tel" required placeholder="0712345678" autoComplete="tel" /></div></div><div className="signup-name-grid">
                 <div className="form-group">
                   <label>Full name</label>
@@ -141,7 +144,7 @@ export default function Signup() {
 
                     <input
                       type="text"
-                      name="username" placeholder="username"
+                      name="username" placeholder="username" minLength={3} maxLength={25} pattern="@?[A-Za-z0-9_]{3,24}" title="Use 3–24 letters, numbers or underscores."
                       autoComplete="username"
                       required
                     />
@@ -173,7 +176,7 @@ export default function Signup() {
 
                     <input
                       type={showPassword ? "text" : "password"}
-                      name="password" placeholder="Password"
+                      name="password" placeholder="Password" minLength={8} maxLength={256} pattern="(?=.*[0-9]).{8,256}" title="Use at least 8 characters, including a number."
                       autoComplete="new-password"
                       required
                     />
@@ -224,16 +227,17 @@ export default function Signup() {
                 </div>
               </div>
 
+              <p className="tools-muted">Username: 3–24 letters, numbers or underscores. Password: at least 8 characters, including a number.</p>
               <label className="terms-row">
                 <input name="termsAccepted" type="checkbox" required />
 
                 <span>
-                  I agree to the Terms of Service and Privacy Policy.
+                  I agree to the <Link to="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</Link> and <Link to="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link>.
                 </span>
               </label>
 
-              {error && <p role="alert">{error}</p>}<button disabled={busy} type="submit" className="login-submit">
-                Create account
+              <button disabled={busy} type="submit" className="login-submit">
+                {busy ? "Creating account…" : "Create account"}
                 <ArrowRight size={18} />
               </button>
             </form>

@@ -23,6 +23,6 @@ export function RequireAuth({ children }) {
   const location = useLocation();
   if (loading) return <p role="status">Loading your account…</p>;
   if (error) return <p role="alert">{error} Please reload to retry.</p>;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />;
   return children;
 }

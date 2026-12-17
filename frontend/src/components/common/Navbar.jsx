@@ -1,3 +1,4 @@
+import { useLanguage } from "../../Language";
 import { useEffect, useRef, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { useAuth } from "../../Auth";
@@ -5,6 +6,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 
 export default function Navbar() {
   const { user, logout } = useAuth();
+  const { language, setLanguage, t } = useLanguage();
   const [error, setError] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const toggle = useRef(null);
@@ -36,15 +38,15 @@ export default function Navbar() {
         <div id="main-navigation-menu" className={`nav-menu${menuOpen ? " is-open" : ""}`}
           onClick={event => { if (event.target.closest("a")) setMenuOpen(false); }}>
           <div className="nav-links">
-            <NavLink to="/home">Home</NavLink>
-            <NavLink to="/explore">Creators</NavLink>
+            <NavLink to="/home">{t("Home", "Nyumbani")}</NavLink>
+            <NavLink to="/explore">{t("Creators", "Wabunifu")}</NavLink>
             <a href="/home#how-it-works">How it Works</a>
-            <a href="/home#about">About</a>
+            <NavLink to="/faq">{t("Help & fees", "Usaidizi na ada")}</NavLink>
           </div>
-          <div className="nav-actions">
+          <div className="nav-actions"><button type="button" className="nav-language" aria-label="Change language" onClick={() => setLanguage(language === "en" ? "sw" : "en")}>{language === "en" ? "Kiswahili" : "English"}</button>
             {error && <span role="alert">{error}</span>}
             {user ? <>
-              <Link to="/dashboard" className="nav-start">Dashboard</Link>
+              <Link to="/dashboard" className="nav-start">{t("Dashboard", "Dashibodi")}</Link>
               <button className="nav-login" type="button" onClick={() => logout().then(() => setMenuOpen(false)).catch(err => setError(err.message))}>Sign out</button>
             </> : <>
               <Link to="/login" className="nav-login">Sign in</Link>

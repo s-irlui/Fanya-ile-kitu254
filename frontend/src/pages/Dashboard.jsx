@@ -1,3 +1,4 @@
+import CreatorInsights from "../components/common/CreatorInsights";
 import { useState } from "react";
 import { api, money, initials, useRemote } from "../api";
 import { useAuth } from "../Auth";
@@ -131,9 +132,12 @@ export default function Dashboard() {
         </div>
       </section>
 
+      {data?.paymentMode === "daraja-sandbox" && <p className="tools-notice" role="status">Daraja sandbox test environment. Balances and payouts here are for testing.</p>}
       <section className="dashboard-content">
         <div className="dashboard-container dashboard-main-grid">
           <div className="dashboard-main-column">
+            <nav className="onboarding-steps" aria-label="Creator next steps"><Link to="/dashboard/profile">1. Make your page yours</Link><Link to="/dashboard/tools#verification">2. Protect your payouts</Link><button type="button" onClick={() => setShowQR(true)}>3. Share your QR</button></nav>
+            <CreatorInsights />
             <article className="dashboard-panel">
               <div className="dashboard-panel-heading">
                 <div>
@@ -223,7 +227,7 @@ export default function Dashboard() {
               </div>
             </article>
 
-            {showQR && <ProfileQR username={user.username} />}<article className="withdraw-card">
+            {showQR && <ProfileQR username={user.username} displayName={user.displayName} />}<article className="withdraw-card">
               <span>Available balance</span>
 
               <h3>{money(data?.stats.balance)}</h3>

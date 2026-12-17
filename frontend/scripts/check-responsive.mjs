@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, access, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, access, writeFile, readdir, readFile } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,9 +20,14 @@ const port = probe.address().port;
 await new Promise(resolve => probe.close(resolve));
 const base = "http://127.0.0.1:" + port;
 const temp = await mkdtemp(path.join(qa, "responsive-"));
-const backend = spawn("python3", [path.join(root, "backend/server.py")], {
+let python = "python3";
+try { await access(path.join(root, ".venv/bin/python")); python = path.join(root, ".venv/bin/python"); } catch {}
+const backendArgs = process.env.CHECK_GUNICORN === "1"
+  ? ["-m", "gunicorn", "--chdir", path.join(root, "backend"), "--bind", "127.0.0.1:" + port, "--workers", "1", "--threads", "4", "wsgi:create_app()"]
+  : [path.join(root, "backend/server.py")];
+const backend = spawn(python, backendArgs, {
   cwd: root,
-  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), APP_ORIGIN: base,
+  env: { ...process.env, PYTHON_DOTENV_DISABLED: "1", HOST: "127.0.0.1", PORT: String(port), APP_ORIGIN: base,
     PAYMENT_MODE: "simulation", DATABASE_PATH: path.join(temp, "test.sqlite3") },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -83,7 +88,7 @@ try {
   const page = await context.newPage();
   page.on("pageerror", error => failures.push({ type: "runtime", message: error.message, url: page.url() }));
   const routes = ["/", "/home", "/explore", "/u/" + user, "/login", "/signup", "/forgot-password",
-    "/reset-password#test-token", "/dashboard", "/dashboard/transactions", "/dashboard/profile", "/dashboard/settings"];
+    "/reset-password#test-token", "/dashboard", "/dashboard/transactions", "/dashboard/profile", "/dashboard/settings", "/dashboard/tools", "/faq", "/terms", "/privacy", "/verify-email#test-token"];
   const widths = [320, 360, 390, 480, 768, 820, 1024, 1280, 1440, 1920];
   let checked = 0;
   for (const width of widths) {
@@ -109,12 +114,70 @@ try {
       assert(await heading.isVisible(), "Missing visible page heading for " + route);
       checked++;
       if (process.env.RESPONSIVE_SCREENSHOTS === "1" &&
-          ((width === 390 && ["/login", "/signup", "/dashboard", "/dashboard/transactions", "/u/" + user].includes(route)) ||
+          ((width === 390 && ["/login", "/signup", "/dashboard", "/dashboard/transactions", "/dashboard/tools", "/faq", "/u/" + user].includes(route)) ||
            (width === 1440 && route === "/home"))) {
         await page.screenshot({ path: path.join(qa, width + "-" + route.replaceAll("/", "_").replaceAll("#", "_") + ".png"), fullPage: true });
       }
     }
   }
+
+  // Exercise the new workflows against the isolated simulation database.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(base + "/dashboard/tools", { waitUntil: "networkidle" });
+  const phoneCard = page.locator(".verification-option").filter({ has: page.getByRole("heading", { name: "M-Pesa mobile number", exact: true }) });
+  await phoneCard.locator('input[name="password"]').fill(password);
+  await phoneCard.getByRole("button", { name: "Send verification code", exact: true }).click();
+  await page.getByText("Verification queued. Check your inbox or phone.", { exact: true }).waitFor();
+  const mailWorker = spawn(python, [path.join(root, "backend/worker.py"), "--once"], {
+    cwd: root, env: { ...process.env, PYTHON_DOTENV_DISABLED: "1", PAYMENT_MODE: "simulation", APP_ORIGIN: base, DATABASE_PATH: path.join(temp, "test.sqlite3") },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let workerError = "";
+  mailWorker.stderr.on("data", chunk => { workerError += chunk; });
+  const [workerCode] = await once(mailWorker, "exit");
+  assert.equal(workerCode, 0, workerError);
+  const messages = await Promise.all((await readdir(path.join(temp, "outbox"))).map(async file => JSON.parse(await readFile(path.join(temp, "outbox", file), "utf8"))));
+  const sms = messages.find(message => message.channel === "sms");
+  assert(sms, "Simulation verification SMS was not written");
+  const code = sms.body.match(/code: (\d{6})/)[1];
+  await phoneCard.locator('input[name="token"]').fill(code);
+  await phoneCard.getByRole("button", { name: "Confirm phone", exact: true }).click();
+  await phoneCard.getByText("Verified", { exact: true }).waitFor();
+
+  const supportForm = page.locator("#support form");
+  await supportForm.locator('input[name="reference"]').fill("browser-check-reference");
+  await supportForm.locator('textarea[name="message"]').fill("Please investigate my test payment reference.");
+  await supportForm.getByRole("button", { name: "Send support request", exact: true }).click();
+  await page.locator(".support-case").getByText("Please investigate my test payment reference.", { exact: true }).waitFor();
+
+  await page.goto(base + "/dashboard/profile", { waitUntil: "networkidle" });
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas"); canvas.width = canvas.height = 24;
+    const context = canvas.getContext("2d"); context.fillStyle = "#147c53"; context.fillRect(0,0,24,24);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const uploadResponse = page.waitForResponse(response => response.url().endsWith("/api/me/avatar") && response.request().method() === "POST");
+  await page.locator('input[type="file"]').setInputFiles({ name: "profile.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  assert.equal((await uploadResponse).status(), 201);
+  await page.locator(".profile-photo-preview img").waitFor();
+  const assetUrl = await page.locator(".profile-photo-preview img").getAttribute("src");
+  assert.equal((await context.request.get(base + assetUrl)).status(), 200);
+
+  await page.goto(base + "/dashboard", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "QR", exact: true }).click();
+  await page.getByRole("link", { name: "Download event poster", exact: true }).waitFor();
+  assert((await page.getByRole("link", { name: "Download event poster", exact: true }).getAttribute("href")).startsWith("data:image/png"));
+  assert((await page.getByRole("link", { name: "WhatsApp", exact: true }).getAttribute("href")).includes(encodeURIComponent("/u/" + user)));
+  const preview = await context.request.get(base + "/u/" + user);
+  assert((await preview.text()).includes('property="og:image"'));
+
+  await page.goto(base + "/faq", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Change language" }).click();
+  await page.getByRole("heading", { name: "Ufafanuzi kidogo husaidia sana." }).waitFor();
+  assert.equal(await page.locator("html").getAttribute("lang"), "sw");
+  await page.getByRole("button", { name: "Change language" }).click();
+  console.log("Passed verification, support, photo upload, QR poster, preview metadata and language workflows.");
+
   for (const width of [320, 768, 1024]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto(base + "/home", { waitUntil: "networkidle" });
@@ -140,6 +203,22 @@ try {
   await guestPage.goto(base + "/home", { waitUntil: "networkidle" });
   await guestPage.getByRole("button", { name: "Open navigation" }).click();
   assert(await guestPage.locator(".nav-menu").getByRole("link", { name: "Sign in" }).isVisible());
+  await guestPage.goto(base + "/signup", { waitUntil: "networkidle" });
+  await guestPage.locator('input[name="phone"]').fill("0712345678");
+  await guestPage.locator('input[name="displayName"]').fill("Signup Browser Check");
+  await guestPage.locator('input[name="username"]').fill("@browser_signup");
+  await guestPage.locator('input[name="email"]').fill("signup-browser@example.com");
+  await guestPage.locator('input[name="password"]').fill("BrowserSignup123!");
+  await guestPage.locator('input[name="confirmPassword"]').fill("BrowserSignup123!");
+  await guestPage.locator('input[name="termsAccepted"]').check();
+  const createdAccount = guestPage.waitForResponse(response => response.url().endsWith("/api/auth/signup") && response.request().method() === "POST");
+  await guestPage.getByRole("button", { name: "Create account", exact: true }).click();
+  const accountResponse = await createdAccount;
+  assert.equal(accountResponse.status(), 201, await accountResponse.text());
+  await guestPage.waitForURL("**/dashboard");
+  await guestPage.reload({ waitUntil: "networkidle" });
+  assert(guestPage.url().endsWith("/dashboard"), "Signup session did not survive reload");
+  console.log("Passed actual mobile signup form and persistent login session.");
   await guest.close();
   const report = { checked, widths, failures };
   await writeFile(path.join(qa, "responsive-report.json"), JSON.stringify(report, null, 2));

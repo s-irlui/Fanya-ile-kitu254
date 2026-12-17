@@ -44,7 +44,11 @@ export default function Footer() {
           </div>
 
           <div>
-            <strong>Account</strong>
+            <strong>Help & account</strong>
+            <Link to="/faq">Help & fees</Link>
+            <Link to="/terms">Terms of service</Link>
+            <Link to="/privacy">Privacy notice</Link>
+            <Link to="/dashboard/tools">Account & support</Link>
             <Link to="/dashboard/settings">Settings</Link>
             <Link to="/forgot-password">
               Reset password

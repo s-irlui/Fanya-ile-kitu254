@@ -1,24 +1,29 @@
+import { lazy, Suspense } from "react";
 import { AuthProvider, RequireAuth } from "./Auth";
-import ResetPassword from "./pages/ResetPassword";
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import MainLayout from "./layouts/MainLayout";
 
-import Home from "./pages/Home";
-import Explore from "./pages/Explore";
-import CreatorProfile from "./pages/CreatorProfile";
-import Login from "./pages/Login";
-import Signup from "./pages/Signup";
-import ForgotPassword from "./pages/ForgotPassword";
-import Dashboard from "./pages/Dashboard";
-import Transactions from "./pages/Transactions";
-import EditProfile from "./pages/EditProfile";
-import Settings from "./pages/Settings";
+const Home = lazy(() => import("./pages/Home"));
+const Explore = lazy(() => import("./pages/Explore"));
+const CreatorProfile = lazy(() => import("./pages/CreatorProfile"));
+const Login = lazy(() => import("./pages/Login"));
+const Signup = lazy(() => import("./pages/Signup"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Transactions = lazy(() => import("./pages/Transactions"));
+const EditProfile = lazy(() => import("./pages/EditProfile"));
+const Settings = lazy(() => import("./pages/Settings"));
+const CreatorTools = lazy(() => import("./pages/CreatorTools"));
+const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
+const Help = lazy(() => import("./pages/Help"));
+const Policies = lazy(() => import("./pages/Policies"));
 
 function App() {
   return (
     <BrowserRouter>
-      <AuthProvider><Routes>
+      <AuthProvider><Suspense fallback={<main className="tools-page" role="status">Loading…</main>}><Routes>
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/" element={<MainLayout />}><Route index element={<Home />} /></Route>
         <Route path="/login" element={<Login />} />
@@ -31,6 +36,11 @@ function App() {
         {/* MAIN APP */}
         <Route element={<MainLayout />}>
           <Route path="/home" element={<Home />} />
+          <Route path="/faq" element={<Help />} />
+          <Route path="/terms" element={<Policies kind="terms" />} />
+          <Route path="/privacy" element={<Policies kind="privacy" />} />
+          <Route path="/verify-email" element={<RequireAuth><VerifyEmail /></RequireAuth>} />
+          <Route path="/dashboard/tools" element={<RequireAuth><CreatorTools /></RequireAuth>} />
           <Route path="/explore" element={<Explore />} />
 
           <Route
@@ -58,7 +68,7 @@ function App() {
             element={<RequireAuth><Settings /></RequireAuth>}
           />
         </Route>
-      </Routes></AuthProvider>
+      </Routes></Suspense></AuthProvider>
     </BrowserRouter>
   );
 }

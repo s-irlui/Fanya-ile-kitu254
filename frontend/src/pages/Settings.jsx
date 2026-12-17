@@ -155,7 +155,7 @@ export default function Settings() {
                 <div>
                   <strong>New supporter notifications</strong>
                   <span>
-                    Save your preference for supporter email notifications. Email delivery is not enabled yet.
+                    Receive an email when a contribution is confirmed.
                   </span>
                 </div>
 
@@ -179,7 +179,7 @@ export default function Settings() {
                 <div>
                   <strong>Withdrawal notifications</strong>
                   <span>
-                    Save your preference for payout emails. Email delivery is not enabled yet.
+                    Receive updates when a withdrawal is requested or settled.
                   </span>
                 </div>
 
@@ -231,7 +231,7 @@ export default function Settings() {
                 </div>
 
                 <div>
-                  <h2>Password & security</h2>
+                  <h2>Password & security</h2><Link to="/dashboard/tools#verification">Verify email and payout phone →</Link>
                   <p>Keep your creator account protected.</p>
                 </div>
               </div>
@@ -310,7 +310,7 @@ export default function Settings() {
                   </p>
                 </div>
 
-                <span>Account closure requires assistance</span>
+                <Link to="/dashboard/tools#closure">Request account closure</Link>
               </div>
             </article>
 
