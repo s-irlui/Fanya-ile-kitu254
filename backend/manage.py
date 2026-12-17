@@ -28,8 +28,15 @@ def main():
                 print("Already settled.")
                 return
             parser.error("Withdrawal is already final. Investigate instead of changing its outcome.")
+        job = db.execute("SELECT * FROM provider_jobs WHERE withdrawal_id=?",(args.id,)).fetchone()
+        if job and job["state"] == "submitting":
+            parser.error("Payout submission may still be running. Investigate before settlement.")
+        db.execute("UPDATE provider_jobs SET state=?,receipt=?,updated=? WHERE withdrawal_id=?",
+                   (args.status,args.receipt if args.status=="paid" else None,server.stamp(),args.id))
         db.execute("UPDATE withdrawals SET status=?,receipt=? WHERE id=?",
                    (args.status,args.receipt if args.status=="paid" else None,args.id))
+        server.features.audit(server,db,"payout:operator-settled",args.id,args.status)
+        server.features.notifications(server,db)
     print("Withdrawal settlement recorded. This command does not send money.")
 
 if __name__ == "__main__":

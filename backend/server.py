@@ -1,5 +1,9 @@
 """Fanya ile kitu 254 API. Run with Python 3.10+; persistent SQLite transactions."""
 import base64
+import html
+import ipaddress
+import sys
+import features
 import hashlib
 import hmac
 import mimetypes
@@ -7,12 +11,10 @@ import json
 import os
 import re
 import secrets
-import smtplib
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, closing
 from datetime import datetime, timezone
-from email.message import EmailMessage
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,12 +22,32 @@ from urllib.parse import urlsplit, unquote
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
+# Entry points load local settings; explicitly supplied process variables take priority.
+from dotenv import load_dotenv
+load_dotenv(ROOT.parent / ".env", override=False)
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(ROOT / "data/app.sqlite3")))
 MODE = os.getenv("PAYMENT_MODE", "disabled")
 ORIGIN = os.getenv("APP_ORIGIN", "http://localhost:5173").rstrip("/")
 FEE_BPS = int(os.getenv("PLATFORM_FEE_BPS", "0"))
 assert MODE in ("disabled", "simulation", "daraja-sandbox", "daraja-live")
 assert 0 <= FEE_BPS <= 10000
+
+def security_headers():
+    return [
+      ("X-Content-Type-Options","nosniff"),
+      ("Referrer-Policy","strict-origin-when-cross-origin"),
+      ("X-Frame-Options","DENY"),
+      ("Permissions-Policy","camera=(), microphone=(), geolocation=()"),
+      ("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data:; font-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+    ]
+
+def validate_config():
+    parsed=urlsplit(ORIGIN)
+    if parsed.scheme not in ("http","https") or not parsed.netloc or parsed.path or parsed.query or parsed.fragment or parsed.username:
+        raise RuntimeError("APP_ORIGIN must be an exact http(s) origin, such as http://localhost:5173.")
+    if MODE == "daraja-live" and parsed.scheme != "https":
+        raise RuntimeError("Live payments require an HTTPS APP_ORIGIN.")
+
 
 def stamp():
     return datetime.now(timezone.utc).isoformat()
@@ -83,7 +105,7 @@ def database():
 
 def init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(DB_PATH) as db:
+    with closing(sqlite3.connect(DB_PATH)) as db, db:
         db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -105,6 +127,7 @@ def init_db():
           token TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, expires REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS rate_limits (bucket TEXT PRIMARY KEY, hits INTEGER, expires REAL);
         """)
+        features.init(db)
         previous = db.execute("SELECT value FROM metadata WHERE key='payment_mode'").fetchone()
         has_payments = db.execute("SELECT COUNT(*) FROM tips").fetchone()[0] > 0
         if MODE != "disabled":
@@ -128,10 +151,11 @@ def public_stats(db, uid):
 
 def stats(db, uid):
     total, net, count = db.execute(
-        "SELECT COALESCE(SUM(amount),0),COALESCE(SUM(amount-fee),0),COUNT(*) FROM tips WHERE creator_id=? AND status='paid'",
+        "SELECT COALESCE(SUM(amount),0),COALESCE(SUM(amount-fee),0),COUNT(*) FROM tips WHERE creator_id=? AND status='paid' AND id NOT IN (SELECT tip_id FROM refunds WHERE status IN ('requested','paid'))",
         (uid,)).fetchone()
     reserved = db.execute(
         "SELECT COALESCE(SUM(amount),0) FROM withdrawals WHERE user_id=? AND status IN ('requested','paid')", (uid,)).fetchone()[0]
+    reserved += db.execute("SELECT COALESCE(SUM(amount),0) FROM closure_payouts WHERE user_id=? AND status IN ('requested','paid')",(uid,)).fetchone()[0]
     balance = net - reserved
     return dict(total=total, net=net, count=count, balance=balance, withdrawable=balance if balance >= 500 else 0)
 
@@ -163,6 +187,40 @@ def stk_fields():
     return {"BusinessShortCode": shortcode, "Timestamp": timestamp,
             "Password": base64.b64encode((shortcode + passkey + timestamp).encode()).decode()}
 
+def process_callback(db, body):
+    cb = body["Body"]["stkCallback"]
+    require(isinstance(cb.get("CheckoutRequestID"),str) and len(cb["CheckoutRequestID"]) <= 200
+            and str(cb.get("ResultCode","")).lstrip("-").isdigit(),"Invalid callback.")
+    row = db.execute("SELECT * FROM tips WHERE checkout=?", (cb["CheckoutRequestID"],)).fetchone()
+    if not row:
+        db.execute("""INSERT INTO callback_inbox(checkout,payload,created)
+          VALUES(?,?,?) ON CONFLICT(checkout) DO NOTHING""",
+          (cb["CheckoutRequestID"],json.dumps(body),time.time()))
+        return {"ResultCode":0,"ResultDesc":"Stored pending correlation"},200,None
+    if row["status"] == "paid":
+        return {"ResultCode":0,"ResultDesc":"Already processed"},200,None
+    db.commit()
+    try:
+        verified = daraja("/mpesa/stkpushquery/v1/query", {**stk_fields(),"CheckoutRequestID":row["checkout"]})
+    finally:
+        db.execute("BEGIN IMMEDIATE")
+    row = db.execute("SELECT * FROM tips WHERE id=?",(row["id"],)).fetchone()
+    if row["status"] == "paid":
+        return {"ResultCode":0,"ResultDesc":"Already processed"},200,None
+    require(str(verified.get("ResultCode")) == str(cb["ResultCode"]), "Payment is awaiting verification.",503)
+    if str(cb["ResultCode"]) == "0":
+        values = {item["Name"]:item.get("Value") for item in cb["CallbackMetadata"]["Item"]}
+        receipt = str(values.get("MpesaReceiptNumber") or "")
+        require(str(values.get("Amount")) in (str(row["amount"]),str(float(row["amount"])))
+                and phone(values.get("PhoneNumber")) == row["phone"] and 1 <= len(receipt) <= 100,
+                "Payment details did not match.",409)
+        db.execute("UPDATE tips SET status='paid',receipt=? WHERE id=?", (receipt,row["id"]))
+    else:
+        db.execute("UPDATE tips SET status='failed' WHERE id=? AND status IN ('pending','review')", (row["id"],))
+    features.audit(sys.modules[__name__],db,"payment:callback",row["id"],str(cb["ResultCode"]))
+    return {"ResultCode":0,"ResultDesc":"Accepted"},200,None
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass  # Never log callback secrets, phone numbers, session or reset tokens.
@@ -173,7 +231,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in security_headers():
+            self.send_header(name,value)
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
@@ -192,6 +251,7 @@ class Handler(BaseHTTPRequestHandler):
                              WHERE sessions.token=? AND sessions.expires>?""",
                           (digest(token.value), time.time())).fetchone()
         require(user is not None, "Your session expired. Please sign in.", 401)
+        require(features.state(db,user["id"])["state"] != "closed", "This account is closed.",403)
         return user
 
     def new_session(self, db, uid):
@@ -200,8 +260,18 @@ class Handler(BaseHTTPRequestHandler):
         db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token), uid, time.time() + 604800))
         return token
 
+    def request_ip(self):
+        address = self.client_address[0]
+        try:
+            trusted = [ipaddress.ip_network(value.strip()) for value in os.getenv("TRUSTED_PROXY_NETWORKS","").split(",") if value.strip()]
+            if any(ipaddress.ip_address(address) in network for network in trusted):
+                address = str(ipaddress.ip_address(self.headers.get("X-Real-IP",address)))
+        except ValueError:
+            pass
+        return address
+
     def limit(self, db, kind, maximum=30):
-        bucket = kind + ":" + self.client_address[0]
+        bucket = kind + ":" + self.request_ip()
         now = time.time()
         db.execute("DELETE FROM rate_limits WHERE expires<?", (now,))
         db.execute("INSERT INTO rate_limits VALUES(?,0,?) ON CONFLICT(bucket) DO NOTHING", (bucket, now+60))
@@ -213,6 +283,12 @@ class Handler(BaseHTTPRequestHandler):
         require(hits <= maximum, "Too many requests. Try again in a minute.", 429)
 
     def do_GET(self):
+        asset = re.fullmatch(r"/api/assets/([a-f0-9]{32})",urlsplit(self.path).path)
+        if asset:
+            with database() as db:
+                row = db.execute("""SELECT assets.data FROM assets JOIN account_state a ON a.user_id=assets.user_id
+                    WHERE assets.id=? AND a.state='active'""",(asset[1],)).fetchone()
+            return self.respond(200,row["data"],content_type="image/jpeg") if row else self.respond(404,{"error":"Photo not found."})
         if not urlsplit(self.path).path.startswith("/api/"):
             public = (ROOT.parent / "frontend/dist").resolve()
             relative = unquote(urlsplit(self.path).path).lstrip("/")
@@ -223,6 +299,25 @@ class Handler(BaseHTTPRequestHandler):
                 file = public / "index.html"
             if not file.is_file():
                 return self.respond(404, {"error": "Build the frontend first, or use the Vite development server."})
+            if file.name == "index.html":
+                document = file.read_text(encoding="utf-8")
+                match = re.fullmatch(r"/u/([a-z0-9_]+)",urlsplit(self.path).path)
+                if match:
+                    with database() as db:
+                        user = db.execute("SELECT * FROM users WHERE username=?",(match[1],)).fetchone()
+                        if user and features.state(db,user["id"])["state"] == "active":
+                            profile = public_user(user)
+                            title = html.escape("Support "+profile["displayName"]+" | Fanya ile kitu254",quote=True)
+                            description = html.escape(profile.get("bio") or "Support Kenyan creativity with M-Pesa.",quote=True)
+                            link = html.escape(ORIGIN+"/u/"+user["username"],quote=True)
+                            avatar = profile.get("avatar","")
+                            if avatar.startswith("/api/assets/"):
+                                avatar = ORIGIN+avatar
+                            tags = f'<meta property="og:type" content="profile"><meta property="og:title" content="{title}"><meta property="og:description" content="{description}"><meta property="og:url" content="{link}"><meta name="twitter:card" content="summary">'
+                            if avatar:
+                                tags += '<meta property="og:image" content="'+html.escape(avatar,quote=True)+'">'
+                            document = document.replace("</head>",tags+"</head>")
+                return self.respond(200,document.encode(),content_type="text/html; charset=utf-8")
             return self.respond(200, file.read_bytes(), content_type=mimetypes.guess_type(file.name)[0] or "application/octet-stream")
         self.dispatch()
 
@@ -240,13 +335,18 @@ class Handler(BaseHTTPRequestHandler):
                 origin = self.headers.get("Origin")
                 require(not origin or origin == ORIGIN, "Request origin is not allowed.", 403)
                 size = int(self.headers.get("Content-Length", "0"))
-                require(0 <= size <= 100000, "Request is too large.", 413)
+                require(0 <= size <= (1500000 if path == "/api/me/avatar" else 100000), "Request is too large.", 413)
                 require(self.headers.get("Content-Type", "").split(";")[0] == "application/json",
                         "Send JSON requests.", 415)
                 self.body = json.loads(self.rfile.read(size) or b"{}")
                 require(isinstance(self.body, dict), "Expected a JSON object.")
             with database() as db:
-                result, status, cookie = self.route(db, path)
+                extended = features.callback(sys.modules[__name__],db,path,self.body) if self.command == "POST" else None
+                if extended is None:
+                    extended = features.route(sys.modules[__name__],self,db,path)
+                result, status, cookie = extended if extended is not None else self.route(db, path)
+                if self.command in ("POST","PUT"):
+                    features.notifications(sys.modules[__name__],db)
             # Transaction commits before reporting success.
             self.respond(status, result, cookie)
         except Problem as error:
@@ -255,13 +355,14 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(400, {"error": "Invalid request data."})
         except sqlite3.IntegrityError:
             self.respond(409, {"error": "That username, email or transaction reference already exists."})
-        except Exception:
+        except Exception as error:
+            print(json.dumps({"event":"request_error","type":type(error).__name__}),file=sys.stderr,flush=True)
             self.respond(500, {"error": "An unexpected error occurred. Please try again."})
 
     def route(self, db, path):
         body, method = self.body, self.command
         if method == "GET" and path == "/api/health":
-            return {"ok": True, "paymentMode": MODE}, 200, None
+            return {"ok": True, "paymentMode": MODE, "database": "ok"}, 200, None
         if method == "GET" and path == "/api/config":
             return {"paymentMode": MODE, "unitPrice": 50, "minimumWithdrawal": 500,
                     "platformFeeBps": FEE_BPS, "passwordResetEnabled": bool(os.getenv("SMTP_HOST")) or MODE == "simulation"}, 200, None
@@ -290,9 +391,12 @@ class Handler(BaseHTTPRequestHandler):
                 user = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
                 # Perform a hash on unknown users too.
                 valid = password_ok(password, user["password"] if user else password_hash("invalid0"))
+                if user:
+                    require(features.state(db,user["id"])["state"] != "closed", "Email or password is incorrect.",401)
                 require(user and valid, "Email or password is incorrect.", 401)
+            features.state(db,user["id"])
             token = self.new_session(db, user["id"])
-            return {"user": public_user(user, True)}, 201 if path.endswith("signup") else 200, self.cookie(token)
+            return {"user": {**public_user(user, True), **features.private_state(db,user)}}, 201 if path.endswith("signup") else 200, self.cookie(token)
 
         if method == "POST" and path == "/api/auth/logout":
             cookies = SimpleCookie()
@@ -306,7 +410,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET":
                 tips = [safe_tip(row) for row in db.execute("SELECT * FROM tips WHERE creator_id=? ORDER BY created DESC", (user["id"],))]
                 withdrawals = [dict(row) for row in db.execute("SELECT * FROM withdrawals WHERE user_id=? ORDER BY created DESC", (user["id"],))]
-                return {"user": public_user(user, True), "stats": stats(db, user["id"]),
+                return {"user": {**public_user(user, True), **features.private_state(db,user)}, "stats": stats(db, user["id"]),
                         "tips": tips, "withdrawals": withdrawals, "paymentMode": MODE}, 200, None
             if method == "PUT":
                 profile = json.loads(user["profile"])
@@ -317,7 +421,10 @@ class Handler(BaseHTTPRequestHandler):
                 require(not profile["instagram"] or re.fullmatch(r"@?[a-zA-Z0-9_.]{1,30}",profile["instagram"]),
                         "Enter an Instagram username, not a URL.")
                 for key in ("website", "avatar"):
-                    require(not profile[key] or re.match(r"^https?://", profile[key]), key + " must use http or https.")
+                    require(not profile[key] or re.match(r"^https?://", profile[key])
+                            or (key == "avatar" and re.fullmatch(r"/api/assets/[a-f0-9]{32}",profile[key])
+                                and db.execute("SELECT 1 FROM assets WHERE id=? AND user_id=?",(profile[key].rsplit("/",1)[1],user["id"])).fetchone()),
+                            key + " must use http or https, or your uploaded photo.")
                 if "notifications" in body:
                     require(isinstance(body["notifications"], dict), "Invalid notifications.")
                     profile["notifications"] = {key: body["notifications"].get(key) is True for key in ("support","withdrawals","updates")}
@@ -337,15 +444,21 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("newPassword"):
                     db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
                     cookie = self.cookie(self.new_session(db,user["id"]))
+                if mobile != user["phone"]:
+                    db.execute("UPDATE account_state SET phone_verified=NULL WHERE user_id=?",(user["id"],))
+                if email != user["email"]:
+                    db.execute("UPDATE account_state SET email_verified=NULL WHERE user_id=?",(user["id"],))
+                if mobile != user["phone"] or email != user["email"]:
+                    db.execute("DELETE FROM verification WHERE user_id=?",(user["id"],))
                 updated = db.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
-                return {"user": public_user(updated,True)}, 200, cookie
+                return {"user": {**public_user(updated,True), **features.private_state(db,updated)}}, 200, cookie
 
         if method == "GET" and path == "/api/creators":
-            return {"creators": [{**public_user(row), "stats": public_stats(db,row["id"])} for row in db.execute("SELECT * FROM users ORDER BY created DESC")]}, 200, None
+            return {"creators": [{**public_user(row), "stats": public_stats(db,row["id"])} for row in db.execute("SELECT users.* FROM users JOIN account_state a ON a.user_id=users.id WHERE a.state='active' ORDER BY users.created DESC")]}, 200, None
         match = re.fullmatch(r"/api/creators/([a-z0-9_]+)(/tips)?", path)
         if match:
             user = db.execute("SELECT * FROM users WHERE username=?", (match[1],)).fetchone()
-            require(user, "Creator not found.",404)
+            require(user and features.state(db,user["id"])["state"] == "active", "Creator not found.",404)
             if method == "GET" and not match[2]:
                 tips = [safe_tip(row) for row in db.execute("SELECT * FROM tips WHERE creator_id=? AND status='paid' ORDER BY created DESC LIMIT 20", (user["id"],))]
                 for tip in tips:
@@ -378,7 +491,6 @@ class Handler(BaseHTTPRequestHandler):
                             "Configure HTTPS callback URL and a callback secret of at least 32 characters.",503)
                     fields = stk_fields()
                     db.commit()  # Keep an audit record even if the provider request times out.
-                    db.execute("BEGIN IMMEDIATE")
                     try:
                         result = daraja("/mpesa/stkpush/v1/processrequest", {
                         **fields,"TransactionType":os.getenv("MPESA_TRANSACTION_TYPE","CustomerPayBillOnline"),
@@ -386,8 +498,11 @@ class Handler(BaseHTTPRequestHandler):
                         "CallBackURL":callback.rstrip("/")+"/"+os.environ["MPESA_CALLBACK_SECRET"],
                         "AccountReference":"FK254"+tid[:7],"TransactionDesc":"Creator support"})
                         require(str(result.get("ResponseCode")) == "0" and result.get("CheckoutRequestID"), "M-Pesa could not accept the request.",502)
+                        db.execute("BEGIN IMMEDIATE")
                         db.execute("UPDATE tips SET checkout=? WHERE id=?", (result["CheckoutRequestID"],tid))
                     except Problem:
+                        if not db.in_transaction:
+                            db.execute("BEGIN IMMEDIATE")
                         db.execute("UPDATE tips SET status='review' WHERE id=?", (tid,))
                         row = db.execute("SELECT * FROM tips WHERE id=?", (tid,)).fetchone()
                         return {"tip":safe_tip(row),"checkoutToken":token,"paymentMode":MODE,
@@ -412,27 +527,13 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and path.startswith("/api/mpesa/callback/"):
             secret = os.getenv("MPESA_CALLBACK_SECRET","")
             require(MODE.startswith("daraja") and len(secret)>=32 and hmac.compare_digest(path.rsplit("/",1)[-1],secret), "Not found.",404)
-            cb = body["Body"]["stkCallback"]
-            row = db.execute("SELECT * FROM tips WHERE checkout=?", (cb["CheckoutRequestID"],)).fetchone()
-            require(row,"Checkout not found.",404)
-            if row["status"] == "paid":
-                return {"ResultCode":0,"ResultDesc":"Already processed"},200,None
-            verified = daraja("/mpesa/stkpushquery/v1/query", {**stk_fields(),"CheckoutRequestID":row["checkout"]})
-            require(str(verified.get("ResultCode")) == str(cb["ResultCode"]), "Payment is awaiting verification.",503)
-            if str(cb["ResultCode"]) == "0":
-                values = {item["Name"]:item.get("Value") for item in cb["CallbackMetadata"]["Item"]}
-                require(str(values.get("Amount")) in (str(row["amount"]),str(float(row["amount"])))
-                        and phone(values.get("PhoneNumber")) == row["phone"] and values.get("MpesaReceiptNumber"),
-                        "Payment details did not match.",409)
-                db.execute("UPDATE tips SET status='paid',receipt=? WHERE id=?", (str(values["MpesaReceiptNumber"]),row["id"]))
-            else:
-                db.execute("UPDATE tips SET status='failed' WHERE id=? AND status='pending'", (row["id"],))
-            return {"ResultCode":0,"ResultDesc":"Accepted"},200,None
+            return process_callback(db,body)
 
         if method == "POST" and path == "/api/withdrawals":
             user = self.session(db)
             self.limit(db,"withdrawal",10)
             require(MODE != "disabled","Withdrawals are not configured.",503)
+            require(features.state(db,user["id"])["state"] in ("active","closing"),"Withdrawals are restricted. Contact support.",403)
             amount, key = body.get("amount"), text(body,"requestKey",100)
             require(type(amount) is int and amount >= 500, "Minimum withdrawal is KES 500.")
             require(len(key) >= 16,"A request key is required.")
@@ -441,6 +542,9 @@ class Handler(BaseHTTPRequestHandler):
                 require(existing["amount"] == amount, "Request key already used.",409)
                 return {"withdrawal":dict(existing)},200,None
             require(password_ok(str(body.get("password","")),user["password"]), "Enter your current password to withdraw.",403)
+            if MODE.startswith("daraja"):
+                verified = features.private_state(db,user)
+                require(verified["emailVerified"] and verified["phoneVerified"], "Verify your email and payout phone in Account protection before withdrawing.",403)
             require(amount <= stats(db,user["id"])["balance"], "Insufficient available balance.",409)
             wid = secrets.token_hex(16)
             db.execute("INSERT INTO withdrawals VALUES(?,?,?,?,?,?,?,?)",
@@ -469,16 +573,9 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("INSERT INTO resets VALUES(?,?,?)", (digest(token),user["id"],time.time()+1800))
                 link = ORIGIN + "/reset-password#"+token
                 if os.getenv("SMTP_HOST"):
-                    message = EmailMessage()
-                    message["From"] = os.environ["SMTP_FROM"]
-                    message["To"] = user["email"]
-                    message["Subject"] = "Reset your Fanya ile kitu 254 password"
-                    message.set_content("Reset your password within 30 minutes: "+link)
-                    with smtplib.SMTP(os.environ["SMTP_HOST"],int(os.getenv("SMTP_PORT","587")),timeout=15) as smtp:
-                        smtp.starttls()
-                        if os.getenv("SMTP_USER"):
-                            smtp.login(os.environ["SMTP_USER"],os.environ["SMTP_PASSWORD"])
-                        smtp.send_message(message)
+                    features.enqueue(sys.modules[__name__],db,"reset:"+secrets.token_hex(16),user["id"],
+                                     "email",user["email"],"Reset your Fanya ile kitu 254 password",
+                                     "Reset your password within 30 minutes: "+link)
                 else:
                     outbox = DB_PATH.parent / "reset-outbox.txt"
                     outbox.write_text(link,encoding="utf-8")
@@ -495,6 +592,7 @@ class Handler(BaseHTTPRequestHandler):
         raise Problem(404,"API route not found.")
 
 if __name__ == "__main__":
+    validate_config()
     init_db()
     print("Fanya ile kitu 254 API; payment mode:", MODE, flush=True)
     ThreadingHTTPServer((os.getenv("HOST","127.0.0.1"),int(os.getenv("PORT","3000"))),Handler).serve_forever()

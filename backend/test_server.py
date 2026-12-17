@@ -11,6 +11,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPCookieProcessor
 from http.server import ThreadingHTTPServer
+os.environ["PYTHON_DOTENV_DISABLED"]="1"
 import server
 
 class WorkflowTests(unittest.TestCase):
@@ -38,7 +39,8 @@ class WorkflowTests(unittest.TestCase):
             with (client or self.client).open(req) as r:
                 return r.status,json.load(r)
         except HTTPError as e:
-            return e.code,json.load(e)
+            with e:
+                return e.code,json.load(e)
     def signup(self,username="louis"):
         status,data=self.request("/api/auth/signup",{"username":username,"email":username+"@example.com",
             "password":"Password123!","displayName":"Louis Gitonga","phone":"0712345678","termsAccepted":True})

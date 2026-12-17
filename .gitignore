@@ -10,3 +10,8 @@ backend/data/
 
 .dependency-backup/
 .qa-tools/
+
+# Editor recovery files can contain private configuration.
+..env.swp
+..env.swo
+.env~
