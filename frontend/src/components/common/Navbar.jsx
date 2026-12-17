@@ -46,7 +46,7 @@ export default function Navbar() {
           <div className="nav-actions"><button type="button" className="nav-language" aria-label="Change language" onClick={() => setLanguage(language === "en" ? "sw" : "en")}>{language === "en" ? "Kiswahili" : "English"}</button>
             {error && <span role="alert">{error}</span>}
             {user ? <>
-              <Link to="/dashboard" className="nav-start">{t("Dashboard", "Dashibodi")}</Link>
+              <Link to={user.role === "admin" ? "/admin" : "/dashboard"} className="nav-start">{user.role === "admin" ? "Admin panel" : t("Dashboard", "Dashibodi")}</Link>
               <button className="nav-login" type="button" onClick={() => logout().then(() => setMenuOpen(false)).catch(err => setError(err.message))}>Sign out</button>
             </> : <>
               <Link to="/login" className="nav-login">Sign in</Link>

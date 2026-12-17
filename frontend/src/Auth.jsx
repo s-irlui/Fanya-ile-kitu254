@@ -32,3 +32,11 @@ export function RequireAuth({ children }) {
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />;
   return children;
 }
+
+export function RequireAdmin({ children }) {
+  const { user } = useAuth();
+  return <RequireAuth>{user?.role === "admin" ? children :
+    <main className="tools-page"><header className="tools-heading"><h1>Admin access required</h1>
+    <p>This account is a creator account. Platform administration is available only to an assigned administrator.</p>
+    <a href="/dashboard">Go to your creator dashboard</a></header></main>}</RequireAuth>;
+}

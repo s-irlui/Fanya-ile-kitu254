@@ -92,7 +92,7 @@ try {
   const page = await context.newPage();
   page.on("pageerror", error => failures.push({ type: "runtime", message: error.message, url: page.url() }));
   const routes = ["/", "/home", "/explore", "/u/" + user, "/login", "/signup", "/forgot-password",
-    "/reset-password#test-token", "/dashboard", "/dashboard/transactions", "/dashboard/profile", "/dashboard/settings", "/dashboard/tools", "/faq", "/terms", "/privacy", "/verify-email#test-token", "/missing-page"];
+    "/reset-password#test-token", "/dashboard", "/dashboard/transactions", "/dashboard/profile", "/dashboard/settings", "/dashboard/tools", "/faq", "/terms", "/privacy", "/verify-email#test-token", "/missing-page", "/admin"];
   const widths = [320, 360, 390, 480, 768, 820, 1024, 1280, 1440, 1920];
   let checked = 0;
   for (const width of widths) {
@@ -296,6 +296,44 @@ try {
   await guestPage.reload({ waitUntil: "networkidle" });
   assert(guestPage.url().endsWith("/dashboard"), "Signup session did not survive reload");
   console.log("Passed actual mobile signup form and persistent login session.");
+  // A creator cannot open platform administration, even by calling the API.
+  assert.equal((await guest.request.get(base + "/api/admin/overview")).status(), 403);
+  const grantAdmin = spawn(python, [path.join(root, "backend/operations.py"), "set-role", "browser_signup", "--role", "admin"], {
+    cwd: root, env: { ...process.env, PYTHON_DOTENV_DISABLED: "1", PAYMENT_MODE: "simulation",
+      DATABASE_PATH: path.join(temp, "test.sqlite3") }, stdio: ["ignore", "pipe", "pipe"],
+  });
+  let grantError = "";
+  grantAdmin.stderr.on("data", chunk => { grantError += chunk; });
+  const [grantCode] = await once(grantAdmin, "exit");
+  assert.equal(grantCode, 0, grantError);
+  assert.equal((await guest.request.get(base + "/api/me")).status(), 401);
+  await guestPage.goto(base + "/admin", { waitUntil: "networkidle" });
+  await guestPage.waitForURL("**/login");
+  await guestPage.locator('input[name="email"]').fill("signup-browser@example.com");
+  await guestPage.locator('input[name="password"]').fill("BrowserSignup123!");
+  await guestPage.getByRole("button", { name: "Sign in", exact: true }).click();
+  await guestPage.waitForURL("**/admin");
+  await guestPage.getByRole("heading", { name: "Platform overview", exact: true }).waitFor();
+  await guestPage.getByText("Administrator · @browser_signup", { exact: true }).waitFor();
+  assert.equal((await guest.request.get(base + "/api/admin/overview")).status(), 200);
+
+  const supportCase = guestPage.locator("#admin-support .admin-record").filter({ hasText: "Please investigate my test payment reference." });
+  await supportCase.locator('textarea[name="message"]').fill("Your test payment has been reviewed by the administrator.");
+  await supportCase.locator('input[name="password"]').fill("BrowserSignup123!");
+  await supportCase.locator('input[name="close"]').check();
+  await supportCase.getByRole("button", { name: "Send reply", exact: true }).click();
+  await guestPage.getByText("Reply saved and delivery queued.", { exact: true }).waitFor();
+  const clientCases = await (await context.request.get(base + "/api/me/support")).json();
+  assert(clientCases.cases.some(item => item.reply === "Your test payment has been reviewed by the administrator." && item.status === "closed"));
+
+  for (const width of [320, 768, 1440]) {
+    await guestPage.setViewportSize({ width, height: 900 });
+    const scrollWidth = await guestPage.evaluate(() => Math.max(document.body.scrollWidth, document.documentElement.scrollWidth));
+    if (scrollWidth > width + 2) failures.push({ type: "admin-overflow", width, scrollWidth });
+    checked++;
+  }
+  console.log("Passed creator/admin separation, private role assignment, admin login and support reply.");
+
   await guest.close();
   const report = { checked, widths, failures };
   await writeFile(path.join(qa, "responsive-report.json"), JSON.stringify(report, null, 2));

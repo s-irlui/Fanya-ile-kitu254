@@ -1,0 +1,18 @@
+
+/* Admin uses the same responsive brand foundations as creator pages. */
+.admin-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); gap: 16px; margin: 24px 0; }
+.admin-metrics .tools-card { margin: 0; min-width: 0; }
+.admin-metrics dt { font-size: .875rem; color: #596a60; }
+.admin-metrics dd { margin: 12px 0 0; font-size: 1.6rem; font-weight: 800; overflow-wrap: anywhere; }
+.admin-records { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 16px; }
+.admin-record { border: 1px solid #dde7df; border-radius: 16px; padding: 20px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; }
+.admin-record > *, .admin-search { min-width: 0; }
+.admin-record h3 { margin: 0 0 8px; font-size: 1rem; }
+.admin-record p { margin: 8px 0; overflow-wrap: anywhere; font-size: .875rem; line-height: 1.6; }
+.admin-record blockquote { margin: 12px 0; padding-inline: 12px; border-left: 3px solid #168149; overflow-wrap: anywhere; }
+.admin-search { display: grid; gap: 8px; margin-top: 20px; max-width: 540px; font-size: .875rem; }
+.admin-search input { width: 100%; padding: 12px; min-height: 44px; border: 1px solid #d4dfd6; border-radius: 12px; }
+.admin-record .tools-form { margin: 0; }
+.admin-record label:has(input[type="checkbox"]) { display: flex; align-items: center; gap: 8px; }
+.admin-record input[type="checkbox"] { width: auto; min-height: 0; }
+@media(max-width:800px) { .admin-record { grid-template-columns: minmax(0,1fr); padding: 16px; } }

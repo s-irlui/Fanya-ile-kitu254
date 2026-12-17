@@ -27,6 +27,9 @@ configuration without exposing secrets or changing settings.
 
 ## Workflows
 
+- Administrators use /admin; normal client accounts use /dashboard. Roles are
+  enforced by the backend and assigned only through the private operator command.
+
 - Creators register, sign in, edit their page and share /u/username.
 - Discovery and homepage cards use actual registered creators.
 - Profile QR codes are generated in the browser and downloadable as PNG.

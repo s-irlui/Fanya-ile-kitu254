@@ -236,3 +236,22 @@ LAN preview uses HTTP for local testing and refuses live payment mode. Browser
 request IDs use cryptographic getRandomValues so phone checkout works even when
 the secure-context randomUUID API is unavailable. Normal public deployment still
 requires HTTPS.
+
+## Administrator versus creator accounts
+
+Public signup always creates a creator account. Creators see /dashboard and only
+their own private earnings and support requests. Supporters can contribute as
+guests. Administrators use /admin to view platform-wide accounts, contributions,
+payouts, support cases and activity. Admin mutations require the administrator's
+current password and are recorded in the audit log. There is no public admin
+registration or HTTP role-assignment endpoint.
+
+From the trusted server terminal, with the SAME database/mode as the running app:
+```bash
+PAYMENT_MODE=simulation DATABASE_PATH=backend/data/simulation.sqlite3 .venv/bin/python backend/operations.py set-role YOUR_USERNAME --role admin
+```
+
+Sign in again after assignment. Role changes invalidate existing sessions.
+Use --role creator to remove admin privileges. Production roles must be assigned
+separately in the production database. Restrict access to this operator command.
+Admin status does not create real funds or enable Daraja production access.

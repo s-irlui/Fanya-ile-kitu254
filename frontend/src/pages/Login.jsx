@@ -27,7 +27,7 @@ export default function Login() {
     try {
       const result = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ ...form, termsAccepted: form.termsAccepted === "on" }) });
       setUser(result.user);
-      navigate(location.state?.from || "/dashboard", { replace: true });
+      navigate(location.state?.from || (result.user.role === "admin" ? "/admin" : "/dashboard"), { replace: true });
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
 

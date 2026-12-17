@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { AuthProvider, RequireAuth } from "./Auth";
+import { AuthProvider, RequireAuth, RequireAdmin } from "./Auth";
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
@@ -19,6 +19,7 @@ const CreatorTools = lazy(() => import("./pages/CreatorTools"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 const Help = lazy(() => import("./pages/Help"));
 const Policies = lazy(() => import("./pages/Policies"));
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 function App() {
@@ -36,6 +37,7 @@ function App() {
 
         {/* MAIN APP */}
         <Route element={<MainLayout />}>
+          <Route path="/admin" element={<RequireAdmin><AdminDashboard /></RequireAdmin>} />
           <Route path="*" element={<NotFound />} />
           <Route path="/home" element={<Home />} />
           <Route path="/faq" element={<Help />} />
