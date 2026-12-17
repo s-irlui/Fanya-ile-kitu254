@@ -4,6 +4,7 @@ import html
 import ipaddress
 import sys
 import features
+import admin
 import hashlib
 import hmac
 import mimetypes
@@ -366,6 +367,8 @@ class Handler(BaseHTTPRequestHandler):
                 require(isinstance(self.body, dict), "Expected a JSON object.")
             with database() as db:
                 extended = features.callback(sys.modules[__name__],db,path,self.body) if self.command == "POST" else None
+                if extended is None:
+                    extended = admin.route(sys.modules[__name__],self,db,path)
                 if extended is None:
                     extended = features.route(sys.modules[__name__],self,db,path)
                 result, status, cookie = extended if extended is not None else self.route(db, path)

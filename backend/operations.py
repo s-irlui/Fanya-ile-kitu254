@@ -13,6 +13,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest="command",required=True)
     sub.add_parser("status")
+    assign=sub.add_parser("set-role"); assign.add_argument("username"); assign.add_argument("--role",choices=["admin","creator"],required=True)
     sub.add_parser("reconcile")
     sub.add_parser("send-payouts")
     sub.add_parser("send-notifications")
@@ -43,6 +44,13 @@ def main():
         target.chmod(0o600)
         print("Consistent SQLite backup saved."); return
     with s.database() as db:
+        if args.command=="set-role":
+            import admin
+            user=db.execute("SELECT * FROM users WHERE username=?",(args.username.lstrip("@").lower(),)).fetchone()
+            s.require(user,"Account not found.")
+            admin.set_role(s,db,user,args.role)
+            print("Role updated to "+args.role+". Sign in again; role changes revoke existing sessions.")
+            return
         if args.command=="status":
             queries={"unmatchedCallbacks":"SELECT COUNT(*) FROM callback_inbox",
               "unmatchedPayoutCallbacks":"SELECT COUNT(*) FROM payout_callback_inbox",

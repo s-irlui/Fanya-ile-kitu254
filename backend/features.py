@@ -11,6 +11,8 @@ from pathlib import Path
 
 def init(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS account_roles(
+      user_id TEXT PRIMARY KEY REFERENCES users(id), role TEXT NOT NULL CHECK(role IN ('admin','creator')));
     CREATE TABLE IF NOT EXISTS account_state(
       user_id TEXT PRIMARY KEY REFERENCES users(id), state TEXT NOT NULL DEFAULT 'active',
       email_verified TEXT, phone_verified TEXT, closed_at TEXT);
@@ -60,8 +62,9 @@ def state(db, uid):
     return db.execute("SELECT * FROM account_state WHERE user_id=?", (uid,)).fetchone()
 
 def private_state(db, user):
+    import admin
     row = state(db, user["id"])
-    return dict(accountState=row["state"], emailVerified=row["email_verified"] == user["email"],
+    return dict(role=admin.role(db,user["id"]), accountState=row["state"], emailVerified=row["email_verified"] == user["email"],
                 phoneVerified=row["phone_verified"] == user["phone"])
 
 def audit(s, db, event, reference, detail=""):
