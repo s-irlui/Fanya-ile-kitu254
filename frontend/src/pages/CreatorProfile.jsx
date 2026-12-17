@@ -20,7 +20,7 @@ export default function CreatorProfile() {
   const { t } = useLanguage();
   useEffect(() => { api("/api/creators/" + username + "/view", { method: "POST", body: "{}" }).catch(() => {}); }, [username]);
 
-  const { data, error, loading, reload } = useRemote("/api/creators/" + username);
+  const { data, error, loading, reload } = useRemote("/api/creators/" + username, 15000);
   const creator = data ? creatorView({ ...data.creator, stats: data.stats }) : null;
   const [showQR, setShowQR] = useState(false);
   const [notice, setNotice] = useState("");
@@ -37,7 +37,10 @@ export default function CreatorProfile() {
   useEffect(() => {
     if (!checkout?.tip || !["pending","review"].includes(checkout.tip.status) || checkout.paymentMode === "simulation") return;
     let active = true;
+    let checking = false;
     const timer = setInterval(async () => {
+      if (document.hidden || checking) return;
+      checking = true;
       try {
         const result = await api("/api/tips/" + checkout.tip.id, { headers: { "X-Checkout-Token": checkout.checkoutToken } });
         if (active && result.tip.status !== checkout.tip.status) {
@@ -46,7 +49,7 @@ export default function CreatorProfile() {
           sessionStorage.setItem("fk254_checkout_" + username, JSON.stringify(next));
           reload();
         }
-      } catch (err) { if (active) setNotice(err.message); }
+      } catch (err) { if (active) setNotice(err.message); } finally { checking = false; }
     }, 4000);
     return () => { active = false; clearInterval(timer); };
   }, [checkout, username, reload]);

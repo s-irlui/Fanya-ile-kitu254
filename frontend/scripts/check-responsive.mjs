@@ -88,7 +88,7 @@ try {
   const page = await context.newPage();
   page.on("pageerror", error => failures.push({ type: "runtime", message: error.message, url: page.url() }));
   const routes = ["/", "/home", "/explore", "/u/" + user, "/login", "/signup", "/forgot-password",
-    "/reset-password#test-token", "/dashboard", "/dashboard/transactions", "/dashboard/profile", "/dashboard/settings", "/dashboard/tools", "/faq", "/terms", "/privacy", "/verify-email#test-token"];
+    "/reset-password#test-token", "/dashboard", "/dashboard/transactions", "/dashboard/profile", "/dashboard/settings", "/dashboard/tools", "/faq", "/terms", "/privacy", "/verify-email#test-token", "/missing-page"];
   const widths = [320, 360, 390, 480, 768, 820, 1024, 1280, 1440, 1920];
   let checked = 0;
   for (const width of widths) {
@@ -120,6 +120,60 @@ try {
       }
     }
   }
+
+  // A contribution from another request must appear without navigating or refreshing.
+  await page.goto(base + "/dashboard", { waitUntil: "networkidle" });
+  const liveToken = crypto.randomUUID() + crypto.randomUUID();
+  response = await context.request.post(base + "/api/creators/" + user + "/tips", {
+    headers: { "X-Checkout-Token": liveToken }, data: {
+      amount: 1234, phone: "0711111111", requestKey: crypto.randomUUID(),
+      supporterName: "Live update supporter", message: "Confirmed in another window",
+    },
+  });
+  assert.equal(response.status(), 201);
+  const liveCheckout = await response.json();
+  response = await context.request.post(base + "/api/tips/" + liveCheckout.tip.id + "/simulate", {
+    headers: { "X-Checkout-Token": liveToken }, data: { outcome: "paid" },
+  });
+  assert.equal(response.status(), 200);
+  await page.waitForFunction(() => document.querySelector(".dashboard-stat-card > strong")?.textContent.includes("16,234"),
+    null, { timeout: 15000 });
+  await page.getByText("Live update supporter", { exact: true }).waitFor();
+  const accountForPayout = await (await context.request.get(base + "/api/me")).json();
+  const requestedPayout = accountForPayout.withdrawals.find(item => item.status === "requested");
+  assert(requestedPayout);
+  response = await context.request.post(base + "/api/withdrawals/" + requestedPayout.id + "/simulate",
+    { data: { outcome: "paid" } });
+  assert.equal(response.status(), 200);
+  await page.locator(".payout-receipt").first().waitFor({ timeout: 15000 });
+  assert((await page.locator(".payout-receipt").first().textContent()).includes("SIM-"));
+  // A transient outage keeps the last confirmed figures and recovers on reconnect.
+  await page.route("**/api/me", route => route.fulfill({ status: 503, contentType: "application/json",
+    body: JSON.stringify({ error: "Temporary test outage" }) }));
+  await page.getByText(/Updates are temporarily interrupted/).waitFor({ timeout: 15000 });
+  assert((await page.locator(".dashboard-stat-card > strong").first().textContent()).includes("16,234"));
+  await page.unroute("**/api/me");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.getByText(/Updates are temporarily interrupted/).waitFor({ state: "hidden", timeout: 15000 });
+
+  await page.goto(base + "/dashboard/transactions", { waitUntil: "networkidle" });
+  const transactionToken = crypto.randomUUID() + crypto.randomUUID();
+  response = await context.request.post(base + "/api/creators/" + user + "/tips", {
+    headers: { "X-Checkout-Token": transactionToken }, data: {
+      amount: 450, phone: "0711111111", requestKey: crypto.randomUUID(), supporterName: "Pending live contribution",
+    },
+  });
+  const pendingCheckout = await response.json();
+  assert.equal(response.status(), 201);
+  const liveRow = page.locator(".transaction-row").filter({ hasText: pendingCheckout.tip.id });
+  await liveRow.waitFor({ timeout: 15000 });
+  assert(await liveRow.getByText("Pending", { exact: true }).isVisible());
+  response = await context.request.post(base + "/api/tips/" + pendingCheckout.tip.id + "/simulate", {
+    headers: { "X-Checkout-Token": transactionToken }, data: { outcome: "paid" },
+  });
+  assert.equal(response.status(), 200);
+  await liveRow.getByText("Completed", { exact: true }).waitFor({ timeout: 15000 });
+  console.log("Passed automatic dashboard/transaction updates and network recovery.");
 
   // Exercise the new workflows against the isolated simulation database.
   await page.setViewportSize({ width: 1280, height: 900 });

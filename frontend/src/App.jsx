@@ -19,6 +19,7 @@ const CreatorTools = lazy(() => import("./pages/CreatorTools"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
 const Help = lazy(() => import("./pages/Help"));
 const Policies = lazy(() => import("./pages/Policies"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 
 function App() {
   return (
@@ -35,6 +36,7 @@ function App() {
 
         {/* MAIN APP */}
         <Route element={<MainLayout />}>
+          <Route path="*" element={<NotFound />} />
           <Route path="/home" element={<Home />} />
           <Route path="/faq" element={<Help />} />
           <Route path="/terms" element={<Policies kind="terms" />} />

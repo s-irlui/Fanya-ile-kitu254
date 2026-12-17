@@ -6,9 +6,9 @@ import { useLanguage } from "../Language";
 
 export default function CreatorTools() {
   const { user, logout } = useAuth();
-  const verification = useRemote("/api/me/verification");
-  const closurePayouts = useRemote("/api/me/closure-payout");
-  const support = useRemote("/api/me/support");
+  const verification = useRemote("/api/me/verification", 10000);
+  const closurePayouts = useRemote("/api/me/closure-payout", 10000);
+  const support = useRemote("/api/me/support", 10000);
   const { data: info } = useRemote("/api/public-info");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");

@@ -17,7 +17,7 @@ import {
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const { data, error, loading, reload } = useRemote("/api/me");
+  const { data, error, loading, reload, refreshError } = useRemote("/api/me", 5000);
   const [showQR, setShowQR] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,7 +133,7 @@ export default function Dashboard() {
       </section>
 
       {data?.paymentMode === "daraja-sandbox" && <p className="tools-notice" role="status">Daraja sandbox test environment. Balances and payouts here are for testing.</p>}
-      <section className="dashboard-content">
+      {refreshError && <p className="tools-notice" role="status">Updates are temporarily interrupted. Your last confirmed balance is shown; retrying automatically.</p>}<section className="dashboard-content">
         <div className="dashboard-container dashboard-main-grid">
           <div className="dashboard-main-column">
             <nav className="onboarding-steps" aria-label="Creator next steps"><Link to="/dashboard/profile">1. Make your page yours</Link><Link to="/dashboard/tools#verification">2. Protect your payouts</Link><button type="button" onClick={() => setShowQR(true)}>3. Share your QR</button></nav>
@@ -242,7 +242,7 @@ export default function Dashboard() {
                 <button disabled={busy || !data?.stats.withdrawable || data?.paymentMode === "disabled"} type="submit">Request withdrawal <ArrowUpRight size={17} /></button>
               </form>
               <p role="status">{notice}</p>
-              {(data?.withdrawals || []).map(w => <div key={w.id}><p>{money(w.amount)} · {w.status} · {w.phone}</p>
+              {(data?.withdrawals || []).map(w => <div key={w.id}><p>{money(w.amount)} · {w.status} · {w.phone}</p><p className="payout-reference">Reference: {w.id}</p>{w.receipt && <p className="payout-receipt">Receipt: {w.receipt}</p>}
                 {data.paymentMode === "simulation" && w.status === "requested" && <><button disabled={busy} onClick={() => settle(w.id,"paid")}>Simulate payout</button><button disabled={busy} onClick={() => settle(w.id,"failed")}>Simulate failure</button></>}
               </div>)}
 

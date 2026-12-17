@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 export default function Transactions() {
-  const { data, error, loading } = useRemote("/api/me");
+  const { data, error, loading, refreshError } = useRemote("/api/me", 5000);
   const transactions = useMemo(() => (data?.tips || []).map(t => ({ ...t, supporter: t.supporterName,
     status: t.status === "paid" ? "Completed" : t.status === "pending" ? "Pending" : t.status === "review" ? "Review" : "Failed",
     date: new Date(t.createdAt).toLocaleDateString("en-KE") })), [data]);
@@ -84,7 +84,7 @@ export default function Transactions() {
         </div>
       </section>
 
-      <section className="transactions-content">
+      {refreshError && <p className="tools-notice" role="status">Updates are temporarily interrupted. Showing your last confirmed transactions; retrying automatically.</p>}<section className="transactions-content">
         <div className="dashboard-container">
           <div className="transactions-toolbar">
             <div className="transactions-search">

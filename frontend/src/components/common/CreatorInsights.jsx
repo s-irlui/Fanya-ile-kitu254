@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { money, useRemote } from "../../api";
 import { useLanguage } from "../../Language";
 export default function CreatorInsights() {
-  const { data, loading, error } = useRemote("/api/me/insights");
+  const { data, loading, error } = useRemote("/api/me/insights", 10000);
   const { t } = useLanguage();
   const insights = data?.insights;
   const max = Math.max(1, ...(insights?.days || []).map(day => day.earnings));

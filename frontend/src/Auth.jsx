@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { api } from "./api";
 const AuthContext = createContext(null);
@@ -11,11 +11,17 @@ export function AuthProvider({ children }) {
       if (err.status !== 401) setError(err.message);
     }).finally(() => setLoading(false));
   }, []);
+  const updateUser = useCallback(value => { setUser(value); setError(""); }, []);
+  useEffect(() => {
+    const expired = () => { setUser(null); setError(""); };
+    window.addEventListener("fk254:session-expired", expired);
+    return () => window.removeEventListener("fk254:session-expired", expired);
+  }, []);
   async function logout() {
     await api("/api/auth/logout", { method: "POST", body: "{}" });
     setUser(null);
   }
-  return <AuthContext.Provider value={{ user, setUser, loading, error, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, setUser: updateUser, loading, error, logout }}>{children}</AuthContext.Provider>;
 }
 export const useAuth = () => useContext(AuthContext);
 export function RequireAuth({ children }) {

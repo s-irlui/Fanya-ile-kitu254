@@ -71,3 +71,5 @@
 .print-poster p{font-size:20px;line-height:1.6}
 }
 
+
+.payout-reference, .payout-receipt { overflow-wrap: anywhere; font-size: .875rem; line-height: 1.5; }
