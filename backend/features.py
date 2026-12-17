@@ -46,6 +46,9 @@ def init(db):
       receipt TEXT UNIQUE, updated TEXT);
     CREATE TABLE IF NOT EXISTS callback_inbox(
       checkout TEXT PRIMARY KEY, payload TEXT NOT NULL, created REAL, checked REAL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS payout_callback_inbox(
+      withdrawal_id TEXT PRIMARY KEY REFERENCES withdrawals(id), payload TEXT NOT NULL,
+      created REAL NOT NULL, checked REAL NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS reconciliation(
       tip_id TEXT PRIMARY KEY REFERENCES tips(id), checked REAL, result TEXT);
     CREATE TABLE IF NOT EXISTS assets(
@@ -262,9 +265,27 @@ def callback(s, db, path, body):
         audit(s,db,"payout:timeout",job["withdrawal_id"])
         return {"ResultCode":0,"ResultDesc":"Reserved for review"},200,None
     result = body.get("Result",{})
-    # A callback can race the initiating response. Retry until correlation is saved.
+    s.require(isinstance(result,dict) and result.get("ConversationID")
+              and result.get("OriginatorConversationID"),"Invalid payout result.")
+    db.execute("""INSERT INTO payout_callback_inbox(withdrawal_id,payload,created)
+      VALUES(?,?,?) ON CONFLICT(withdrawal_id) DO UPDATE SET payload=excluded.payload""",
+      (job["withdrawal_id"],json.dumps(body),time.time()))
+    db.commit()
+    db.execute("BEGIN IMMEDIATE")
+    job = db.execute("SELECT * FROM provider_jobs WHERE withdrawal_id=?", (job["withdrawal_id"],)).fetchone()
+    if not job["conversation"] or not job["originator"]:
+        return {"ResultCode":0,"ResultDesc":"Stored pending correlation"},200,None
+    return process_payout_result(s,db,job,body)
+
+
+def process_payout_result(s, db, job, body):
+    if job["state"] in ("paid","failed"):
+        db.execute("DELETE FROM payout_callback_inbox WHERE withdrawal_id=?",(job["withdrawal_id"],))
+        return {"ResultCode":0,"ResultDesc":"Already processed"},200,None
+    result = body.get("Result",{})
     s.require(job["conversation"] and result.get("ConversationID") == job["conversation"]
-              and result.get("OriginatorConversationID") == job["originator"],"Payout correlation is awaiting verification.",503)
+              and result.get("OriginatorConversationID") == job["originator"],
+              "Payout correlation is awaiting verification.",503)
     row = db.execute("SELECT * FROM withdrawals WHERE id=?",(job["withdrawal_id"],)).fetchone()
     s.require(row and row["status"] == "requested","Payout is already settled.",409)
     if str(result.get("ResultCode")) == "0":
@@ -278,5 +299,6 @@ def callback(s, db, path, body):
     else:
         # Preserve funds until an operator independently verifies a failed disbursement.
         db.execute("UPDATE provider_jobs SET state='review',updated=? WHERE withdrawal_id=?",(s.stamp(),row["id"]))
+    db.execute("DELETE FROM payout_callback_inbox WHERE withdrawal_id=?",(row["id"],))
     audit(s,db,"payout:callback",row["id"],str(result.get("ResultCode")))
     return {"ResultCode":0,"ResultDesc":"Accepted"},200,None

@@ -173,6 +173,31 @@ def replay_callbacks(limit=10):
     return processed
 
 
+
+def replay_payout_callbacks(limit=10):
+    if not s.MODE.startswith("daraja"):
+        return 0
+    with s.database() as db:
+        rows=[dict(row) for row in db.execute("""SELECT c.* FROM payout_callback_inbox c
+          JOIN provider_jobs j ON j.withdrawal_id=c.withdrawal_id
+          WHERE j.conversation IS NOT NULL AND c.checked<? ORDER BY c.created LIMIT ?""",
+          (time.time()-30,limit))]
+    processed=0
+    for row in rows:
+        with s.database() as db:
+            db.execute("UPDATE payout_callback_inbox SET checked=? WHERE withdrawal_id=?",
+                       (time.time(),row["withdrawal_id"]))
+            job=db.execute("SELECT * FROM provider_jobs WHERE withdrawal_id=?",(row["withdrawal_id"],)).fetchone()
+            try:
+                features.process_payout_result(s,db,job,json.loads(row["payload"]))
+            except (s.Problem,ValueError,TypeError,KeyError):
+                features.audit(s,db,"payout:callback-review",row["withdrawal_id"])
+            else:
+                features.notifications(s,db)
+                processed+=1
+    return processed
+
+
 def tick():
     with s.database() as db:
         features.notifications(s,db)
@@ -181,7 +206,7 @@ def tick():
         db.execute("""UPDATE provider_jobs SET state='review' WHERE state IN ('submitting','submitted')
           AND updated<strftime('%Y-%m-%dT%H:%M:%S','now','-1 day')""")
     backup.scheduled()
-    result={"callbacksMatched":replay_callbacks(),"paymentsChecked":reconcile(),"payoutsSubmitted":payouts(),"notificationsSent":send_notifications()}
+    result={"callbacksMatched":replay_callbacks(),"paymentsChecked":reconcile(),"payoutsSubmitted":payouts(),"payoutCallbacksMatched":replay_payout_callbacks(),"notificationsSent":send_notifications()}
     with s.database() as db:
         db.execute("INSERT OR REPLACE INTO metadata VALUES('worker_heartbeat',?)",(s.stamp(),))
     return result

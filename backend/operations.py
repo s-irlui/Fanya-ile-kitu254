@@ -45,6 +45,7 @@ def main():
     with s.database() as db:
         if args.command=="status":
             queries={"unmatchedCallbacks":"SELECT COUNT(*) FROM callback_inbox",
+              "unmatchedPayoutCallbacks":"SELECT COUNT(*) FROM payout_callback_inbox",
               "pendingClosurePayouts":"SELECT COUNT(*) FROM closure_payouts WHERE status='requested'",
               "pendingPayments":"SELECT COUNT(*) FROM tips WHERE status IN ('pending','review')",
               "pendingWithdrawals":"SELECT COUNT(*) FROM withdrawals WHERE status='requested'",

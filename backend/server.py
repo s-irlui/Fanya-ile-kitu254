@@ -192,13 +192,17 @@ def process_callback(db, body):
     require(isinstance(cb.get("CheckoutRequestID"),str) and len(cb["CheckoutRequestID"]) <= 200
             and str(cb.get("ResultCode","")).lstrip("-").isdigit(),"Invalid callback.")
     row = db.execute("SELECT * FROM tips WHERE checkout=?", (cb["CheckoutRequestID"],)).fetchone()
-    if not row:
-        db.execute("""INSERT INTO callback_inbox(checkout,payload,created)
-          VALUES(?,?,?) ON CONFLICT(checkout) DO NOTHING""",
-          (cb["CheckoutRequestID"],json.dumps(body),time.time()))
-        return {"ResultCode":0,"ResultDesc":"Stored pending correlation"},200,None
-    if row["status"] == "paid":
+    if row and row["status"] == "paid":
         return {"ResultCode":0,"ResultDesc":"Already processed"},200,None
+    # Commit the authenticated result before any provider query. Safaricom may
+    # deliver a callback once; a temporary query outage must not lose it.
+    db.execute("""INSERT INTO callback_inbox(checkout,payload,created)
+      VALUES(?,?,?) ON CONFLICT(checkout) DO UPDATE SET payload=excluded.payload""",
+      (cb["CheckoutRequestID"],json.dumps(body),time.time()))
+    db.commit()
+    db.execute("BEGIN IMMEDIATE")
+    if not row:
+        return {"ResultCode":0,"ResultDesc":"Stored pending correlation"},200,None
     db.commit()
     try:
         verified = daraja("/mpesa/stkpushquery/v1/query", {**stk_fields(),"CheckoutRequestID":row["checkout"]})
@@ -217,6 +221,7 @@ def process_callback(db, body):
         db.execute("UPDATE tips SET status='paid',receipt=? WHERE id=?", (receipt,row["id"]))
     else:
         db.execute("UPDATE tips SET status='failed' WHERE id=? AND status IN ('pending','review')", (row["id"],))
+    db.execute("DELETE FROM callback_inbox WHERE checkout=?", (cb["CheckoutRequestID"],))
     features.audit(sys.modules[__name__],db,"payment:callback",row["id"],str(cb["ResultCode"]))
     return {"ResultCode":0,"ResultDesc":"Accepted"},200,None
 
